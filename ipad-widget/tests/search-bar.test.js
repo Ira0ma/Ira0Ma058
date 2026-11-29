@@ -42,10 +42,10 @@ test("build.py が検索索引（search-index.json）を生成する", () => {
   assert.match(PY, /"terms": _terms|_terms\.append/);
 });
 
-test("検索索引: 全30冊と項目が入り、確定申告ガイドが引ける形になっている", () => {
+test("検索索引: 全31冊と項目が入り、確定申告ガイドが引ける形になっている", () => {
   assert.ok(existsSync(INDEX_JSON), "build.py 実行後に learn/search-index.json があること");
   const d = JSON.parse(readFileSync(INDEX_JSON, "utf8"));
-  assert.equal(d.books.length, 30);
+  assert.equal(d.books.length, 31);
   const total = d.books.reduce((a, b) => a + b.terms.length, 0);
   assert.ok(total >= 1400, "項目総数: " + total);
   const tax = d.books.find((b) => b.id === "tax");
