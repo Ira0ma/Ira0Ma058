@@ -3263,6 +3263,11 @@ window.TDFontApply();
         if (L.rejN < 5) return;
         L.offs = []; L.rejN = 0; L.rejPx = null; liveSpotAt = 0;  // 較正は次の liveWatch で取り直す
       } else L.rejN = 0;
+      if (mk._glueHold) {  // 固定化の保持中（loadMarket の断ち切りが作動）：生値がファイル価格と帯の中で歩調を戻すまで出さない
+        var fm = market && (market.instruments || market)[key];
+        if (fm && +fm.price && Math.abs(px - +fm.price) > (key === "gold" ? 10 : 0.2)) return;
+        mk._glueHold = false;
+      }
       mk.asOf = Date.now() / 1000;
       mk.prov = { src: "リアルタイム配信（" + (L.name || "") + "）", type: key === "usdjpy" ? "売値（GMOの配信から、測った差を引いた補正値）" : key === "gold" ? "推定値（金連動トークンXAUTの仲値を現物価格に補正）" : key === "silver" ? "推定値（銀連動パーペチュアルXAG-USDT-SWAPの仲値を現物価格に補正）" : "仲値（Bid・Askの中間）" };
       // 帯の外に完全に出ているパネルは描き直さない（値は進める。急変検知は上の surgeSample が別に受けている）。
@@ -3322,7 +3327,7 @@ window.TDFontApply();
      Gold API と Swissquote を両方取り、しきい値（金1.5ドル／銀0.05）を超えて食い違えば
      Swissquote の仲値を正とする（Gold API は遅れて高く張り付くことが実測で分かっている）。
      端末の回線で Swissquote に届かず Gold API 単独になったときは、サイトの定期取得
-     （サーバー側は Swissquote 優先で算出・8分以内）とも照合し、大きく食い違えばそちらを正とする */
+     （サーバー側は Swissquote 優先で算出・30分以内）とも照合し、大きく食い違えばそちらを正とする */
   function spotConsensusH(key, apiPx, sqPx) {
     if (apiPx && sqPx) return Math.abs(apiPx - sqPx) > (key === "gold" ? 1.5 : 0.05) ? sqPx : apiPx;
     return apiPx || sqPx || 0;
@@ -3330,7 +3335,7 @@ window.TDFontApply();
   function siteSpotH(key) {
     var m = market && (market.instruments || market)[key];
     if (!m || !m.price || !m.asOf) return 0;
-    return Date.now() / 1000 - m.asOf <= 480 ? +m.price : 0;
+    return Date.now() / 1000 - m.asOf <= 1800 ? +m.price : 0;
   }
   function anchorSpotH(key, apiPx, sqPx) {
     var px = spotConsensusH(key, apiPx, sqPx);
@@ -3395,7 +3400,7 @@ window.TDFontApply();
         if (!price || mk.key !== key) return;
         if ((key === "gold" || key === "silver") && prov && prov.src === "Gold API") {
           // Gold API 単独の値は遅れて高く張り付きやすい。サイトの定期取得（Swissquote優先・
-          // 8分以内）と大きく食い違えば、そちらを正として表示と較正に使う（サイト照合）
+          // 30分以内）と大きく食い違えば、そちらを正として表示と較正に使う（サイト照合）
           var mX = market && (market.instruments || market)[key], spX = siteSpotH(key);
           if (spX && Math.abs(price - spX) > (key === "gold" ? 1.5 : 0.05)) { price = spX; if (mX && mX.asOf) asOf = mX.asOf; prov = { src: "照合（サイト・Swissquote優先）", type: "サイトの定期取得と照合した値" }; }
         }
@@ -3403,6 +3408,7 @@ window.TDFontApply();
           var L = live[key] || (live[key] = { raw: 0, at: 0, offs: [], drawn: 0, tries: 0, ws: null, timer: 0 });
           L.spot = price; L.spotAt = Date.now(); liveCalibrate(key, price);
           if (liveFresh(key) && mk.live && Math.abs(mk.price - price) <= (key === "gold" ? 30 : 0.6)) return;  // the real-time feed is newer; this price only calibrates it（カードがまだ生値で動いていない間は、ファイル価格より新しいこの値を一度表示に使う）。ただしカードがスポットと帯の外まで離れていたら、配信側が古い較正で止まっているとみて、このスポットで再同期する
+          if (mk._glueHold) { var fmH = market && (market.instruments || market)[key]; if (fmH && fmH.price && Math.abs(price - +fmH.price) > (key === "gold" ? 10 : 0.2)) return; mk._glueHold = false; }  // 固定化の保持中は、ファイル価格と帯の外で食い違う定期取得値を表示に使わない
         }
         surgeSample(key, price, asOf ? asOf * 1000 : Date.now(), "spot");  // 配信がないときの急変検知は定期取得の値で
         mk.asOf = asOf; mk.prov = prov;
@@ -5761,8 +5767,23 @@ window.renderAirHome = renderAirHome;
           if (mk.oil) { oilFedFor = ""; oilRefeed(); return; }
           mk.series = m.candles; mk.prevClose = m.prevClose;
           mk.unadjusted = !!INST[mk.key].spot && m.spotAdjusted === false;
+          // 固定化の断ち切り（2026-12-01、ゴールドタイルの表示ずれ対策）：生配信で動く金・銀の表示が、
+          // 新しいファイル価格から帯（金10ドル・銀0.2ドル）を超えて外れたまま、この読み込みが3回続いたら、
+          // 較正を消してファイル価格へ戻し、ファイル価格と歩調が戻るまで生配信の値を出さない（保持）。
+          // 較正アンカーの張り付きにファイル照合が効かない条件が重なっても、表示が古い値に固定され続けないための最後の砦
+          var glueBand = mk.key === "gold" ? 10 : mk.key === "silver" ? 0.2 : 0;
+          var glueBreak = !!mk._glueHold;
+          if (glueBand && d.updated && Date.now() - Date.parse(d.updated) <= 10 * 60000 && mk.live && mk.price && m.price && Math.abs(mk.price - m.price) > glueBand && !marketClosed(mk.key)) {
+            mk._glueN = (mk._glueN || 0) + 1;
+            if (mk._glueN >= 3) {
+              mk._glueN = 0; glueBreak = true; mk._glueHold = true;
+              var gl = live[mk.key];
+              if (gl) { gl.offs = []; gl.spot = 0; gl.spotAt = 0; }
+              liveSpotAt = 0;  // 較正は次の定期取得で取り直す
+            }
+          } else mk._glueN = 0;
           // spot-priced instruments keep their fresher minute quote
-          var keepSpot = mk.live && (INST[mk.key].spot || INST[mk.key].live) && mk.asOf > (m.asOf || 0) && !marketClosed(mk.key);
+          var keepSpot = !glueBreak && mk.live && (INST[mk.key].spot || INST[mk.key].live) && mk.asOf > (m.asOf || 0) && !marketClosed(mk.key);
           // BTC fetches nothing of its own here: a fresh price from the BTC dashboard running behind
           // the desk (btcDashPrice) outranks the site's periodic one, so card and dashboard agree
           var dash = mk.key === "btc" ? btcDashPrice(m) : null;

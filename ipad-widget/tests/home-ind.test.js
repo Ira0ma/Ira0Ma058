@@ -83,9 +83,11 @@ test("ホーム較正アンカー: 合議は大きく食い違うとき Swissquo
 test("ホーム較正アンカー: Gold API 単独のときだけサイト照合が効く", () => {
   globalThis.market = { instruments: { gold: { price: 3889.57, asOf: Date.now() / 1000 - 60 }, silver: { price: 50.0, asOf: Date.now() / 1000 - 60 } } };
   const F = load("spotConsensusH", "siteSpotH", "anchorSpotH");
-  assert.equal(F.anchorSpotH("gold", 3894.05, 0), 3889.57); // サイト値（8分以内）と大きく食い違えばサイトを正
+  assert.equal(F.anchorSpotH("gold", 3894.05, 0), 3889.57); // サイト値（30分以内）と大きく食い違えばサイトを正
   assert.equal(F.anchorSpotH("gold", 3894.05, 3888.66), 3888.66); // 合議が成立していれば照合しない
-  globalThis.market = { instruments: { gold: { price: 3889.57, asOf: Date.now() / 1000 - 600 } } }; // 10分前は古くて使わない
+  globalThis.market = { instruments: { gold: { price: 3889.57, asOf: Date.now() / 1000 - 600 } } }; // 10分前でも照合する（2026-12-01 照合の窓を8分→30分へ拡大）
+  assert.equal(F.anchorSpotH("gold", 3894.05, 0), 3889.57);
+  globalThis.market = { instruments: { gold: { price: 3889.57, asOf: Date.now() / 1000 - 2400 } } }; // 40分前は古くて使わない
   assert.equal(F.anchorSpotH("gold", 3894.05, 0), 3894.05);
   delete globalThis.market;
 });
