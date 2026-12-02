@@ -1127,6 +1127,27 @@
      ]
     },
     {
+     "id": "p-wedgema-cards",
+     "name": "ウェッジと長期MAが重なる場面 ― 図解カード",
+     "guide": true,
+     "blocks": [
+      [
+       "p",
+       "持ち合い（ウェッジ）の下限が、長期の移動平均線と重なっている場面の見方を、1枚の図解カードでまとめます。支えを過信せず、崩れた場合の行き先を先に考えるためのカードです。"
+      ],
+      [
+       "fig",
+       "learn/fig/pattern/wedge-ma-1.jpg",
+       "ウェッジと長期MAが重なる場面"
+      ]
+     ],
+     "rel": [
+      "pattern:p11",
+      "pattern:p12",
+      "indicators:ind-08"
+     ]
+    },
+    {
      "id": "p17",
      "no": 17,
      "name": "レクタングル",
@@ -3932,6 +3953,27 @@
      "rel": [
       "pattern:p76",
       "pattern:p82"
+     ]
+    },
+    {
+     "id": "p-breakchase-cards",
+     "name": "水平線割れの直後に追わない ― 図解カード",
+     "guide": true,
+     "blocks": [
+      [
+       "p",
+       "意識されていた水平線を割った直後の値動きと、追わずに引きつけて待つ判断を、1枚の図解カードでまとめます。損切りが集まる場所のカードとあわせて読んでください。"
+      ],
+      [
+       "fig",
+       "learn/fig/pattern/break-chase-1.jpg",
+       "水平線を割った直後に、追わない"
+      ]
+     ],
+     "rel": [
+      "pattern:p-stoploss-cards",
+      "pattern:p-fakebreak-cards",
+      "pattern:p67"
      ]
     },
     {
