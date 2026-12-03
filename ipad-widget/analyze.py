@@ -999,6 +999,27 @@ def one(key, sym, spot_sym, fixture, prev=None):
         "1w": r6(w1[-N_CANDLES:]),
         "1mo": r6(mo[-N_CANDLES:]),
     }
+    if prev and prev.get("candles"):
+        # 案1 (2026-12-03, owner-approved): the source sometimes drops candles it
+        # served before — measured on USD/JPY that morning, when the 07:00 JST 1h
+        # bar was in the 08:05 publication and gone by 09:05 because Yahoo's later
+        # responses no longer contained it. A candle that was already published
+        # must not vanish on regeneration: fill the timestamps the fresh series
+        # lacks from the previous publication. Fresh values win on a shared
+        # timestamp, so source corrections still land, and each timeframe keeps
+        # its published cap so the file cannot grow.
+        caps = {"1m": N_CANDLES, "5m": N_CANDLES, "15m": N_M15, "30m": N_CANDLES,
+                "1h": N_H1, "4h": N_CANDLES, "1d": N_CANDLES, "1w": N_CANDLES, "1mo": N_CANDLES}
+        for tf, cap in caps.items():
+            old_rows = (prev["candles"] or {}).get(tf) or []
+            new_rows = candles.get(tf) or []
+            if not old_rows or not new_rows:
+                continue
+            have = {r[0] for r in new_rows}
+            kept = [r for r in old_rows if r[0] not in have]
+            if kept:
+                print(key, tf, f"kept {len(kept)} previously published candles the source dropped")
+                candles[tf] = sorted(new_rows + kept, key=lambda r: r[0])[-cap:]
     volume = None
     if key == "gold":  # futures volume, for the GOLD page's large-position exit marks
         src = {"5m": "5m", "15m": "15m", "30m": "15m", "1h": "60m", "4h": "60m", "1d": "60m"}
