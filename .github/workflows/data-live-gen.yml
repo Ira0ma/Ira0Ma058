@@ -5,6 +5,20 @@ on:
     - cron: "*/10 * * * *"
     - cron: "5,25,45 * * * *"
   workflow_dispatch:
+  # K-05 (2026-11-27): direct kick path for the backup generation. A push that
+  # touches only gen-kick.txt on the data-live branch starts a run at once,
+  # without going through a pages.yml run. The generate/commit steps below run
+  # for every non-schedule event, so a kick always generates. This workflow's
+  # own commits touch only market.json / spothist.json / market-status.json,
+  # never gen-kick.txt, so a run cannot trigger itself. NOTE: GitHub reads the
+  # workflow file from the pushed branch, so an identical copy of this file
+  # must also live on the data-live branch (.github/workflows/data-live-gen.yml);
+  # keep the two copies in sync when this file changes.
+  push:
+    branches:
+      - data-live
+    paths:
+      - gen-kick.txt
 
 permissions:
   contents: write
