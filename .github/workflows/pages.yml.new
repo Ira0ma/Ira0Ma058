@@ -1,0 +1,197 @@
+name: Deploy iPad widget to GitHub Pages
+
+on:
+  push:
+    branches: [claude/amazon-affiliate-articles]
+    paths: ["ipad-widget/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+  schedule:
+    - cron: "*/5 * * * *"  # every 5 minutes (GitHub's minimum): refresh charts, analysis, calendar
+    # Second schedule, offset by 2 minutes: on 2026-11-09 21:44-22:30 UTC GitHub dropped the 5-minute runs for about
+    # 46 minutes and market.json stopped updating; a second line of schedules keeps the analysis going when one is skipped.
+    - cron: "2,12,22,32,42,52 * * * *"
+    # Morning check at 7:00 JST: extra runs from 6:40 to 7:20 JST (21:40-22:20 UTC), around the
+    # New York close (17:00 NY = 6:00 JST in summer, 7:00 JST in winter), so the day's previous close,
+    # pivots and notes are fresh even when GitHub delays or skips the 5-minute runs.
+    - cron: "40,47,53,58 21 * * *"
+    - cron: "3,8,14,20 22 * * *"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  actions: write  # keep-alive below
+
+concurrency:
+  # Scheduled runs get their own group and never cancel a run: on 2026-11-26 00:29 a pages run that
+  # the backup chain was waiting on vanished mid-flight and both chains stopped. A scheduled
+  # freshness check must not be able to kill the run that is keeping the data alive.
+  group: ${{ github.event_name == 'schedule' && 'pages-sched' || 'pages' }}
+  # Only a push cancels an in-flight run. Since 2026-12-04 dispatched runs queue
+  # instead: the self-chain books its successor by workflow_dispatch while the
+  # parent is still deploying, and cancelling the parent threw away its deploy
+  # (A2 measurement 2026-12-01..03: 55 cancelled runs, all dispatch runs
+  # cancelled before their deploy step).
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+        id: pages
+        with:
+          enablement: true
+      - name: Download the currently published data (fallback if a source fails this hour)
+        continue-on-error: true
+        run: |
+          mkdir -p prev
+          for f in market.json calendar.json holidays.json market_holidays.json spothist.json news.json typhoon.json pollen.json reactions.json; do
+            curl -fsSL --retry 2 "${{ steps.pages.outputs.base_url }}/$f" -o "prev/$f" || rm -f "prev/$f"
+          done
+          ls -la prev
+      - name: Freshness gate (scheduled runs only)
+        id: fresh
+        run: |
+          python3 - <<'PY'
+          import datetime, json, os, time
+          stale = True
+          try:
+              with open("prev/market.json") as f:
+                  updated = json.load(f)["updated"]
+              t = datetime.datetime.fromisoformat(updated.replace("Z", "+00:00")).timestamp()
+              stale = (time.time() - t) > 15 * 60
+              print(f"published market.json age: {(time.time() - t) / 60:.1f} min -> stale={stale}")
+          except Exception as e:
+              print(f"freshness check failed ({e}); treating as stale")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"stale={'true' if stale else 'false'}\n")
+          PY
+      - name: Build site
+        if: github.event_name != 'schedule' || steps.fresh.outputs.stale == 'true'
+        run: |
+          python3 ipad-widget/build.py
+          mkdir -p _site
+          cp ipad-widget/ipad.html _site/index.html
+          cp ipad-widget/icon-cup.png _site/icon-cup.png
+          cp ipad-widget/sw.js _site/sw.js  # notifications only (no caching)
+          cp ipad-widget/core.js _site/core.js  # rules shared by the desk and its tools (market hours, freshness, sizing, signal history)
+          cp ipad-widget/tools.js _site/tools.js  # the 🧰 tools, loaded when first opened
+          cp ipad-widget/manifest.webmanifest _site/manifest.webmanifest
+          cp ipad-widget/gold.html _site/gold.html
+          cp ipad-widget/usdjpy.html _site/usdjpy.html
+          cp ipad-widget/btc.html _site/btc.html
+          cp ipad-widget/oil.html _site/oil.html  # the US oil dashboard (the same page as GOLD, for USOIL, with OILCash 補正表示)
+          cp ipad-widget/silver.html _site/silver.html  # the silver dashboard at its own path (until now served only as learn/silver.html)
+          cp -r ipad-widget/learn _site/learn  # 学習の本（パターン図鑑・ドル円入門・FVG詳説）のデータと図。learn-src は公開しない
+          cp ipad-widget/strategy.json _site/strategy.json || true  # daily recap and outlook (written by the morning report task)
+      - name: Fetch economic calendar
+        if: github.event_name != 'schedule' || steps.fresh.outputs.stale == 'true'
+        continue-on-error: true
+        run: |
+          if curl -fsSL --retry 3 -A "Mozilla/5.0 (TradeDeskWidget)" \
+               https://nfs.faireconomy.media/ff_calendar_thisweek.json -o calendar.json \
+             && python3 -c "import json;d=json.load(open('calendar.json'));assert isinstance(d,list);print(len(d),'events')"; then
+            python3 - <<'PY'
+          import json, datetime
+          jst = datetime.timezone(datetime.timedelta(hours=9))
+          rows = json.load(open("calendar.json"))
+          print("range:", min(r["date"] for r in rows), "->", max(r["date"] for r in rows))
+          for r in rows:
+              if r.get("country") in ("USD", "JPY"):
+                  t = datetime.datetime.fromisoformat(r["date"]).astimezone(jst)
+                  print(t.strftime("%m/%d %H:%M JST"), r["country"], r["impact"], r["title"])
+          PY
+            mv calendar.json _site/calendar.json
+          else
+            echo "calendar fetch failed; keeping the published copy"; cp prev/calendar.json _site/calendar.json
+          fi
+      - name: Fetch Japanese public holidays
+        if: github.event_name != 'schedule' || steps.fresh.outputs.stale == 'true'
+        continue-on-error: true
+        run: |
+          if curl -fsSL --retry 3 https://holidays-jp.github.io/api/v1/date.json -o holidays.json \
+             && python3 -c "import json;d=json.load(open('holidays.json'));assert isinstance(d,dict) and d;print(len(d),'holidays')"; then
+            mv holidays.json _site/holidays.json
+          else
+            echo "holiday fetch failed; keeping the published copy"; cp prev/holidays.json _site/holidays.json
+          fi
+      - name: Work out US and UK market holidays (from their rules; no outside source)
+        if: github.event_name != 'schedule' || steps.fresh.outputs.stale == 'true'
+        continue-on-error: true
+        run: python3 ipad-widget/market_holidays.py _site/market_holidays.json || cp prev/market_holidays.json _site/market_holidays.json || true
+      - name: Fetch remarks by central bankers and officials
+        if: github.event_name != 'schedule' || steps.fresh.outputs.stale == 'true'
+        continue-on-error: true
+        run: |
+          python3 ipad-widget/news.py _site/news.json prev/news.json \
+            || cp prev/news.json _site/news.json || true
+      - name: Fetch typhoons (JMA) and pollen (Weathernews) for the weather card
+        if: github.event_name != 'schedule' || steps.fresh.outputs.stale == 'true'
+        continue-on-error: true
+        run: python3 ipad-widget/hazards.py _site prev
+      - name: Fetch prices and build chart analysis
+        if: github.event_name != 'schedule' || steps.fresh.outputs.stale == 'true'
+        continue-on-error: true
+        run: |
+          python3 ipad-widget/analyze.py _site/market.json --prev=prev/market.json \
+            || { cp prev/market.json _site/market.json; cp prev/spothist.json _site/spothist.json || true; }
+      - name: Measure the reactions to past releases (from the site's own candles; history kept from the published copy)
+        if: github.event_name != 'schedule' || steps.fresh.outputs.stale == 'true'
+        continue-on-error: true
+        run: |
+          python3 ipad-widget/reactions.py _site/reactions.json _site/market.json _site/calendar.json --prev=prev/reactions.json \
+            --backfill=ipad-widget/reaction_backfill.json \
+            || cp prev/reactions.json _site/reactions.json || true
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'schedule' || steps.fresh.outputs.stale == 'true'
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
+        if: github.event_name != 'schedule' || steps.fresh.outputs.stale == 'true'
+        # A failed first attempt must not poison the run's conclusion when a
+        # retry below completes the deploy (the A2 criterion counts a run
+        # whose in-run retry deployed as a success). The "Deploy outcome"
+        # step after the retries fails the run when no attempt succeeded.
+        continue-on-error: true
+      - id: deployment-retry
+        name: Deploy retry (GitHub-side artifact lookup intermittently fails; retry once in the same run)
+        if: steps.deployment.outcome == 'failure' && (github.event_name != 'schedule' || steps.fresh.outputs.stale == 'true')
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      - name: Wait before the final deploy retry
+        if: steps.deployment.outcome == 'failure' && steps.deployment-retry.outcome == 'failure' && (github.event_name != 'schedule' || steps.fresh.outputs.stale == 'true')
+        run: sleep 30
+      - id: deployment-retry2
+        name: Deploy retry 2 (final attempt, after a short wait)
+        if: steps.deployment.outcome == 'failure' && steps.deployment-retry.outcome == 'failure' && (github.event_name != 'schedule' || steps.fresh.outputs.stale == 'true')
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      - name: Deploy outcome (fail the run only when every deploy attempt failed)
+        if: github.event_name != 'schedule' || steps.fresh.outputs.stale == 'true'
+        run: |
+          echo "deployment=${{ steps.deployment.outcome }} retry=${{ steps.deployment-retry.outcome }} retry2=${{ steps.deployment-retry2.outcome }}"
+          if [ "${{ steps.deployment.outcome }}" = "failure" ] && [ "${{ steps.deployment-retry.outcome }}" != "success" ] && [ "${{ steps.deployment-retry2.outcome }}" != "success" ]; then
+            echo "Every deploy attempt failed; failing the run."
+            exit 1
+          fi
+      - name: Book the next generation (always, even when the gate skipped this run)
+        # 2026-11-26 (gate hole): a scheduled run that finds fresh data skips the
+        # generate step, and chain_dispatch lives in that step's finally block, so
+        # a skipped run booked nothing and the self-chain ended (17:57 JST stop).
+        # This step runs unconditionally so every run books its successor.
+        if: always()
+        run: python3 ipad-widget/analyze.py --chain-only
+      - name: Keep the hourly schedule alive
+        # GitHub turns off scheduled workflows after 60 days without repository activity;
+        # re-enabling this workflow each run resets that timer.
+        if: github.event_name != 'push'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/pages.yml/enable" 
