@@ -1,0 +1,102 @@
+name: Watchdog - restart generation when market.json stops
+
+# 止まり番犬（改善1、2026-12-04 統括の検収済み仕様）。
+# 1時間に1回起動し、約55分のあいだ5分おきに、アプリが読む2つの market.json（data-live と サイト側）の
+# 更新時刻を調べる。新しい方でも15分より古ければ、生成（data-live-gen.yml と pages.yml）を起動する。
+# 起動は15分に1回まで。3回起こしても戻らなければ GitHub の Issue を1件だけ立てて知らせる。
+# 判断は ipad-widget/watchdog.js（テスト：ipad-widget/tests/watchdog.test.js）。
+#
+# WATCHDOG_MODE:
+#   observe … 見るだけ。判断と「起こすはずだった」記録を実行の要約欄に残すが、起動も Issue 作成もしない（試運転）
+#   act     … 実際に起動し、知らせる。統括の検収後にここを act に変える
+# 既存の起動の仕組み（pages-every-15min 系、各ワークフローの自己連鎖、鮮度ゲート）とは併用する。
+# 番犬は workflow_dispatch で起こすだけなので、生成側の鮮度ゲートや同時実行の制御はそのまま効く。
+
+on:
+  schedule:
+    - cron: "17 * * * *"  # 1時間に1回（GitHub が遅らせても、中のループで1時間を覆う）
+  workflow_dispatch:
+
+permissions:
+  actions: write   # 生成ワークフローを起こす
+  issues: write    # 3回起こしても戻らないときに知らせる
+  contents: read
+
+concurrency:
+  group: watchdog
+  cancel-in-progress: false
+
+env:
+  WATCHDOG_MODE: observe
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 58
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: ipad-widget/watchdog.js
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Watch market.json every 5 minutes (11 checks)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref_name }}
+        run: |
+          state='{"restarts":0,"lastRestartAt":null,"alerted":false}'
+          {
+            echo "## 止まり番犬（モード：${WATCHDOG_MODE}）"
+            echo ""
+            echo "| 確認時刻(UTC) | 新しい方の古さ(分) | 止まり | 行動 | data-live | サイト |"
+            echo "|---|---|---|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for i in $(seq 1 11); do
+            out=$(WATCHDOG_STATE="$state" node ipad-widget/watchdog.js) || out='{"stale":false,"error":true}'
+            echo "$out"
+            stale=$(echo "$out" | jq -r '.stale')
+            restart=$(echo "$out" | jq -r '.restart // false')
+            alert=$(echo "$out" | jq -r '.alert // false')
+            recovered=$(echo "$out" | jq -r '.recovered // false')
+            action="なし"
+            if [ "$recovered" = "true" ]; then
+              action="戻った（起こした回数をリセット）"
+              state='{"restarts":0,"lastRestartAt":null,"alerted":false}'
+            fi
+            if [ "$restart" = "true" ]; then
+              now_ms=$(($(date +%s) * 1000))
+              if [ "$WATCHDOG_MODE" = "act" ]; then
+                gh workflow run data-live-gen.yml --repo "$REPO" --ref "$REF" || echo "data-live-gen の起動に失敗"
+                gh workflow run pages.yml --repo "$REPO" --ref "$REF" || echo "pages の起動に失敗"
+                action="生成を起動"
+              else
+                action="起動するはず（見るだけ）"
+              fi
+              state=$(echo "$state" | jq -c --argjson t "$now_ms" '.restarts += 1 | .lastRestartAt = $t')
+            fi
+            if [ "$alert" = "true" ]; then
+              if [ "$WATCHDOG_MODE" = "act" ]; then
+                title="【番犬】market.json の更新が止まっています"
+                open=$(gh issue list --repo "$REPO" --state open --search "$title in:title" --json number --jq 'length' || echo 0)
+                if [ "$open" = "0" ]; then
+                  gh issue create --repo "$REPO" --title "$title" --body "番犬が3回生成を起こしましたが、market.json が新しくなりません。
+
+          - 確認時刻(UTC)：$(echo "$out" | jq -r '.checkedAt')
+          - 新しい方の古さ：$(echo "$out" | jq -r '.ageMin') 分
+          - data-live：$(echo "$out" | jq -r '.detail.backup')
+          - サイト：$(echo "$out" | jq -r '.detail.site')
+
+          手順書：ipad-widget/docs/runbook-data-stop.md" || echo "Issue の作成に失敗"
+                fi
+                action="$action／Issue で知らせた"
+              else
+                action="$action／知らせるはず（見るだけ）"
+              fi
+              state=$(echo "$state" | jq -c '.alerted = true')
+            fi
+            echo "| $(echo "$out" | jq -r '.checkedAt // "-"') | $(echo "$out" | jq -r '.ageMin // "-"') | ${stale} | ${action} | $(echo "$out" | jq -r '.detail.backup // "-"') | $(echo "$out" | jq -r '.detail.site // "-"') |" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$i" -lt 11 ]; then sleep 300; fi
+          done
