@@ -879,12 +879,24 @@ html:not(.lowpower) .mreg .rg-dot { transition: left .6s ease; }
 .gb-btn { font: inherit; font-size: 12.5px; font-weight: 700; color: var(--ink); background: rgba(255,255,255,.07); border: 1px solid var(--glass-line); border-radius: 999px; padding: 7px 13px; cursor: pointer; white-space: nowrap; }
 .gb-btn:hover { background: rgba(255,255,255,.13); }
 .gb-btn.gb-x { color: var(--on-accent); background: var(--gold); border-color: var(--gold); }
-.gb-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 4px 14px; touch-action: pan-y; }
+.gb-stage { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 4px 14px; touch-action: pan-y; perspective: 1900px; }
 .gb-spread { position: relative; display: flex; height: 100%; max-height: 100%; filter: drop-shadow(0 18px 40px rgba(0,0,0,.6)); }
 .gb-spread.turn-next { animation: gbNext .28s ease-out; } .gb-spread.turn-prev { animation: gbPrev .28s ease-out; }
 @keyframes gbNext { from { opacity: .2; transform: translateX(28px) rotateY(-4deg); } to { opacity: 1; transform: none; } }
 @keyframes gbPrev { from { opacity: .2; transform: translateX(-28px) rotateY(4deg); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .gb-spread.turn-next, .gb-spread.turn-prev { animation: none; } }
+/* 本めくり（2026-12-06 Boss指示）：隣のページへ進むとき、紙が背を軸に3Dでめくれる。全ての本で共通のリーダーに付く */
+.gb-flip { position: absolute; z-index: 6; transform-style: preserve-3d; pointer-events: none; will-change: transform; }
+.gb-flip .gb-face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; overflow: hidden; }
+.gb-flip .gb-face.back { transform: rotateY(180deg); }
+.gb-flip .gb-face .gb-page { height: 100%; }
+.gb-flip .gb-shade { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: linear-gradient(90deg, rgba(60,40,10,.30), rgba(255,255,255,.12) 55%, rgba(60,40,10,.22)); animation: gbShade .58s ease-in-out forwards; }
+.gb-flip.next { transform-origin: left center; animation: gbFlipNext .58s cubic-bezier(.45,.05,.35,1) forwards; }
+.gb-flip.prev { transform-origin: right center; animation: gbFlipPrev .58s cubic-bezier(.45,.05,.35,1) forwards; }
+@keyframes gbFlipNext { from { transform: rotateY(0deg); } to { transform: rotateY(-180deg); } }
+@keyframes gbFlipPrev { from { transform: rotateY(0deg); } to { transform: rotateY(180deg); } }
+@keyframes gbShade { 0% { opacity: 0; } 45% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .gb-flip { display: none; } }
 .gb-page { position: relative; height: 100%; background: linear-gradient(180deg, #fbf6ea, #f3ead4); border-radius: 6px; overflow: hidden; display: flex; flex-direction: column; }
 .gb-spread.two .gb-page:first-child { border-radius: 6px 0 0 6px; box-shadow: inset -18px 0 22px -18px rgba(80,55,20,.45); }
 .gb-spread.two .gb-page:last-child { border-radius: 0 6px 6px 0; box-shadow: inset 18px 0 22px -18px rgba(80,55,20,.45); }
@@ -7343,13 +7355,35 @@ window.renderAirHome = renderAirHome;
       paginate();
       var step = two ? 2 : 1;
       i = Math.max(0, Math.min(pages.length - 1, i)); if (two) i -= i % 2;
+      // 本めくり：隣のページへの移動だけ、めくれる紙の複製を用意する（ジャンプ移動は従来の動き）
+      var flipOld = null, flipScroll = 0;
+      if (dir && !book.hidden && Math.abs(i - cur) === step && spread.children.length) {
+        var srcEl = spread.children[dir > 0 && two ? 1 : 0];
+        if (srcEl) { flipOld = srcEl.outerHTML; var inn0 = srcEl.querySelector(".gb-in"); if (inn0) flipScroll = inn0.scrollTop; }
+      }
       cur = i;
       var sz = pageSize();
       spread.className = "gb-spread" + (two ? " two" : "");
       spread.innerHTML = pageHtml(i) + (two ? pageHtml(i + 1) : "");
       Array.prototype.forEach.call(spread.children, function (el) { el.style.width = sz.w + "px"; });
       Array.prototype.forEach.call(spread.querySelectorAll(".lt-calc"), runCalc);  // 初期値での計算結果を最初から見せる
-      if (dir) { void spread.offsetWidth; spread.classList.add(dir > 0 ? "turn-next" : "turn-prev"); }
+      if (flipOld) {
+        var backEl = spread.children[dir > 0 ? 0 : (two ? 1 : 0)];
+        var oldFlip = stage.querySelector(".gb-flip"); if (oldFlip) oldFlip.remove();
+        var flip = document.createElement("div");
+        flip.className = "gb-flip " + (dir > 0 ? "next" : "prev");
+        var sr = spread.getBoundingClientRect(), tr = stage.getBoundingClientRect();
+        flip.style.left = (sr.left - tr.left + (dir > 0 && two ? sz.w : 0)) + "px";
+        flip.style.top = (sr.top - tr.top) + "px";
+        flip.style.width = sz.w + "px"; flip.style.height = sr.height + "px";
+        flip.innerHTML = '<div class="gb-face front">' + flipOld + '<div class="gb-shade"></div></div>' +
+          '<div class="gb-face back">' + (backEl ? backEl.outerHTML : "") + '<div class="gb-shade"></div></div>';
+        Array.prototype.forEach.call(flip.querySelectorAll("[id]"), function (el) { el.removeAttribute("id"); });
+        stage.appendChild(flip);
+        var finn = flip.querySelector(".front .gb-in"); if (finn) finn.scrollTop = flipScroll;
+        var kill = function () { if (flip.parentNode) flip.remove(); };
+        flip.addEventListener("animationend", function (e) { if (e.target === flip) kill(); }); setTimeout(kill, 750);
+      } else if (dir) { void spread.offsetWidth; spread.classList.add(dir > 0 ? "turn-next" : "turn-prev"); }
       var p = pages[i], last = Math.min(pages.length, i + step);
       document.getElementById("gb-chap").textContent = p.kind === "ch" ? "第" + (p.ch + 1) + "章　" + BK.data[p.ch].t : p.kind === "idx" ? "索引" : p.kind === "kindle" ? "Kindle版のご案内" : "目次";
       document.getElementById("gb-pno").textContent = (two && last > i + 1 ? (i + 1) + "–" + last : (i + 1)) + " / " + pages.length;

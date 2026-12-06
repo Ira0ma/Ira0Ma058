@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-cup.png">
 <link rel="icon" type="image/png" href="icon-cup.png">
-<meta name="build" content="d3eaa777c6">
+<meta name="build" content="d61ac6b71b">
 <title>Desk One</title>
 <style>:root{--gutter:0px!important}</style>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -893,12 +893,24 @@ html:not(.lowpower) .mreg .rg-dot { transition: left .6s ease; }
 .gb-btn { font: inherit; font-size: 12.5px; font-weight: 700; color: var(--ink); background: rgba(255,255,255,.07); border: 1px solid var(--glass-line); border-radius: 999px; padding: 7px 13px; cursor: pointer; white-space: nowrap; }
 .gb-btn:hover { background: rgba(255,255,255,.13); }
 .gb-btn.gb-x { color: var(--on-accent); background: var(--gold); border-color: var(--gold); }
-.gb-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 4px 14px; touch-action: pan-y; }
+.gb-stage { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 4px 14px; touch-action: pan-y; perspective: 1900px; }
 .gb-spread { position: relative; display: flex; height: 100%; max-height: 100%; filter: drop-shadow(0 18px 40px rgba(0,0,0,.6)); }
 .gb-spread.turn-next { animation: gbNext .28s ease-out; } .gb-spread.turn-prev { animation: gbPrev .28s ease-out; }
 @keyframes gbNext { from { opacity: .2; transform: translateX(28px) rotateY(-4deg); } to { opacity: 1; transform: none; } }
 @keyframes gbPrev { from { opacity: .2; transform: translateX(-28px) rotateY(4deg); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .gb-spread.turn-next, .gb-spread.turn-prev { animation: none; } }
+/* 本めくり（2026-12-06 Boss指示）：隣のページへ進むとき、紙が背を軸に3Dでめくれる。全ての本で共通のリーダーに付く */
+.gb-flip { position: absolute; z-index: 6; transform-style: preserve-3d; pointer-events: none; will-change: transform; }
+.gb-flip .gb-face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; overflow: hidden; }
+.gb-flip .gb-face.back { transform: rotateY(180deg); }
+.gb-flip .gb-face .gb-page { height: 100%; }
+.gb-flip .gb-shade { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: linear-gradient(90deg, rgba(60,40,10,.30), rgba(255,255,255,.12) 55%, rgba(60,40,10,.22)); animation: gbShade .58s ease-in-out forwards; }
+.gb-flip.next { transform-origin: left center; animation: gbFlipNext .58s cubic-bezier(.45,.05,.35,1) forwards; }
+.gb-flip.prev { transform-origin: right center; animation: gbFlipPrev .58s cubic-bezier(.45,.05,.35,1) forwards; }
+@keyframes gbFlipNext { from { transform: rotateY(0deg); } to { transform: rotateY(-180deg); } }
+@keyframes gbFlipPrev { from { transform: rotateY(0deg); } to { transform: rotateY(180deg); } }
+@keyframes gbShade { 0% { opacity: 0; } 45% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .gb-flip { display: none; } }
 .gb-page { position: relative; height: 100%; background: linear-gradient(180deg, #fbf6ea, #f3ead4); border-radius: 6px; overflow: hidden; display: flex; flex-direction: column; }
 .gb-spread.two .gb-page:first-child { border-radius: 6px 0 0 6px; box-shadow: inset -18px 0 22px -18px rgba(80,55,20,.45); }
 .gb-spread.two .gb-page:last-child { border-radius: 0 6px 6px 0; box-shadow: inset 18px 0 22px -18px rgba(80,55,20,.45); }
@@ -2417,11 +2429,11 @@ window.TDFontApply();
 
   /* ---------- GOLD / USDJPY dashboard sheets: open full-screen over the desk; closing keeps them loaded ---------- */
   var SHEETS = {
-    gold: { src: "gold.html?v=b7c4001b62", title: "GOLD分析" },
-    silver: { src: "learn/silver.html?v=8b2561377c", title: "シルバー分析" },
-    usdjpy: { src: "usdjpy.html?v=c5b8960475", title: "ドル円分析" },
-    btc: { src: "btc.html?v=033fff0f26", title: "BTC分析" },
-    oil: { src: "oil.html?v=8424f36e43", title: "オイル分析" },
+    gold: { src: "gold.html?v=aeab0eac34", title: "GOLD分析" },
+    silver: { src: "learn/silver.html?v=0b6bc6f7fd", title: "シルバー分析" },
+    usdjpy: { src: "usdjpy.html?v=4745f85ec5", title: "ドル円分析" },
+    btc: { src: "btc.html?v=052cd90bdf", title: "BTC分析" },
+    oil: { src: "oil.html?v=ed4ebfa63a", title: "オイル分析" },
     lots: { src: "learn/lotsim.html", title: "ロット図説" },
     weekend: { src: "learn/weekend.html", title: "週末ボード" }
   };
@@ -3278,6 +3290,11 @@ window.TDFontApply();
         if (L.rejN < 5) return;
         L.offs = []; L.rejN = 0; L.rejPx = null; liveSpotAt = 0;  // 較正は次の liveWatch で取り直す
       } else L.rejN = 0;
+      if (mk._glueHold) {  // 固定化の保持中（loadMarket の断ち切りが作動）：生値がファイル価格と帯の中で歩調を戻すまで出さない
+        var fm = market && (market.instruments || market)[key];
+        if (fm && +fm.price && Math.abs(px - +fm.price) > (key === "gold" ? 10 : 0.2)) return;
+        mk._glueHold = false;
+      }
       mk.asOf = Date.now() / 1000;
       mk.prov = { src: "リアルタイム配信（" + (L.name || "") + "）", type: key === "usdjpy" ? "売値（GMOの配信から、測った差を引いた補正値）" : key === "gold" ? "推定値（金連動トークンXAUTの仲値を現物価格に補正）" : key === "silver" ? "推定値（銀連動パーペチュアルXAG-USDT-SWAPの仲値を現物価格に補正）" : "仲値（Bid・Askの中間）" };
       // 帯の外に完全に出ているパネルは描き直さない（値は進める。急変検知は上の surgeSample が別に受けている）。
@@ -3337,7 +3354,7 @@ window.TDFontApply();
      Gold API と Swissquote を両方取り、しきい値（金1.5ドル／銀0.05）を超えて食い違えば
      Swissquote の仲値を正とする（Gold API は遅れて高く張り付くことが実測で分かっている）。
      端末の回線で Swissquote に届かず Gold API 単独になったときは、サイトの定期取得
-     （サーバー側は Swissquote 優先で算出・8分以内）とも照合し、大きく食い違えばそちらを正とする */
+     （サーバー側は Swissquote 優先で算出・30分以内）とも照合し、大きく食い違えばそちらを正とする */
   function spotConsensusH(key, apiPx, sqPx) {
     if (apiPx && sqPx) return Math.abs(apiPx - sqPx) > (key === "gold" ? 1.5 : 0.05) ? sqPx : apiPx;
     return apiPx || sqPx || 0;
@@ -3345,7 +3362,7 @@ window.TDFontApply();
   function siteSpotH(key) {
     var m = market && (market.instruments || market)[key];
     if (!m || !m.price || !m.asOf) return 0;
-    return Date.now() / 1000 - m.asOf <= 480 ? +m.price : 0;
+    return Date.now() / 1000 - m.asOf <= 1800 ? +m.price : 0;
   }
   function anchorSpotH(key, apiPx, sqPx) {
     var px = spotConsensusH(key, apiPx, sqPx);
@@ -3410,7 +3427,7 @@ window.TDFontApply();
         if (!price || mk.key !== key) return;
         if ((key === "gold" || key === "silver") && prov && prov.src === "Gold API") {
           // Gold API 単独の値は遅れて高く張り付きやすい。サイトの定期取得（Swissquote優先・
-          // 8分以内）と大きく食い違えば、そちらを正として表示と較正に使う（サイト照合）
+          // 30分以内）と大きく食い違えば、そちらを正として表示と較正に使う（サイト照合）
           var mX = market && (market.instruments || market)[key], spX = siteSpotH(key);
           if (spX && Math.abs(price - spX) > (key === "gold" ? 1.5 : 0.05)) { price = spX; if (mX && mX.asOf) asOf = mX.asOf; prov = { src: "照合（サイト・Swissquote優先）", type: "サイトの定期取得と照合した値" }; }
         }
@@ -3418,6 +3435,7 @@ window.TDFontApply();
           var L = live[key] || (live[key] = { raw: 0, at: 0, offs: [], drawn: 0, tries: 0, ws: null, timer: 0 });
           L.spot = price; L.spotAt = Date.now(); liveCalibrate(key, price);
           if (liveFresh(key) && mk.live && Math.abs(mk.price - price) <= (key === "gold" ? 30 : 0.6)) return;  // the real-time feed is newer; this price only calibrates it（カードがまだ生値で動いていない間は、ファイル価格より新しいこの値を一度表示に使う）。ただしカードがスポットと帯の外まで離れていたら、配信側が古い較正で止まっているとみて、このスポットで再同期する
+          if (mk._glueHold) { var fmH = market && (market.instruments || market)[key]; if (fmH && fmH.price && Math.abs(price - +fmH.price) > (key === "gold" ? 10 : 0.2)) return; mk._glueHold = false; }  // 固定化の保持中は、ファイル価格と帯の外で食い違う定期取得値を表示に使わない
         }
         surgeSample(key, price, asOf ? asOf * 1000 : Date.now(), "spot");  // 配信がないときの急変検知は定期取得の値で
         mk.asOf = asOf; mk.prov = prov;
@@ -5776,8 +5794,23 @@ window.renderAirHome = renderAirHome;
           if (mk.oil) { oilFedFor = ""; oilRefeed(); return; }
           mk.series = m.candles; mk.prevClose = m.prevClose;
           mk.unadjusted = !!INST[mk.key].spot && m.spotAdjusted === false;
+          // 固定化の断ち切り（2026-12-01、ゴールドタイルの表示ずれ対策）：生配信で動く金・銀の表示が、
+          // 新しいファイル価格から帯（金10ドル・銀0.2ドル）を超えて外れたまま、この読み込みが3回続いたら、
+          // 較正を消してファイル価格へ戻し、ファイル価格と歩調が戻るまで生配信の値を出さない（保持）。
+          // 較正アンカーの張り付きにファイル照合が効かない条件が重なっても、表示が古い値に固定され続けないための最後の砦
+          var glueBand = mk.key === "gold" ? 10 : mk.key === "silver" ? 0.2 : 0;
+          var glueBreak = !!mk._glueHold;
+          if (glueBand && d.updated && Date.now() - Date.parse(d.updated) <= 10 * 60000 && mk.live && mk.price && m.price && Math.abs(mk.price - m.price) > glueBand && !marketClosed(mk.key)) {
+            mk._glueN = (mk._glueN || 0) + 1;
+            if (mk._glueN >= 3) {
+              mk._glueN = 0; glueBreak = true; mk._glueHold = true;
+              var gl = live[mk.key];
+              if (gl) { gl.offs = []; gl.spot = 0; gl.spotAt = 0; }
+              liveSpotAt = 0;  // 較正は次の定期取得で取り直す
+            }
+          } else mk._glueN = 0;
           // spot-priced instruments keep their fresher minute quote
-          var keepSpot = mk.live && (INST[mk.key].spot || INST[mk.key].live) && mk.asOf > (m.asOf || 0) && !marketClosed(mk.key);
+          var keepSpot = !glueBreak && mk.live && (INST[mk.key].spot || INST[mk.key].live) && mk.asOf > (m.asOf || 0) && !marketClosed(mk.key);
           // BTC fetches nothing of its own here: a fresh price from the BTC dashboard running behind
           // the desk (btcDashPrice) outranks the site's periodic one, so card and dashboard agree
           var dash = mk.key === "btc" ? btcDashPrice(m) : null;
@@ -7337,13 +7370,35 @@ window.renderAirHome = renderAirHome;
       paginate();
       var step = two ? 2 : 1;
       i = Math.max(0, Math.min(pages.length - 1, i)); if (two) i -= i % 2;
+      // 本めくり：隣のページへの移動だけ、めくれる紙の複製を用意する（ジャンプ移動は従来の動き）
+      var flipOld = null, flipScroll = 0;
+      if (dir && !book.hidden && Math.abs(i - cur) === step && spread.children.length) {
+        var srcEl = spread.children[dir > 0 && two ? 1 : 0];
+        if (srcEl) { flipOld = srcEl.outerHTML; var inn0 = srcEl.querySelector(".gb-in"); if (inn0) flipScroll = inn0.scrollTop; }
+      }
       cur = i;
       var sz = pageSize();
       spread.className = "gb-spread" + (two ? " two" : "");
       spread.innerHTML = pageHtml(i) + (two ? pageHtml(i + 1) : "");
       Array.prototype.forEach.call(spread.children, function (el) { el.style.width = sz.w + "px"; });
       Array.prototype.forEach.call(spread.querySelectorAll(".lt-calc"), runCalc);  // 初期値での計算結果を最初から見せる
-      if (dir) { void spread.offsetWidth; spread.classList.add(dir > 0 ? "turn-next" : "turn-prev"); }
+      if (flipOld) {
+        var backEl = spread.children[dir > 0 ? 0 : (two ? 1 : 0)];
+        var oldFlip = stage.querySelector(".gb-flip"); if (oldFlip) oldFlip.remove();
+        var flip = document.createElement("div");
+        flip.className = "gb-flip " + (dir > 0 ? "next" : "prev");
+        var sr = spread.getBoundingClientRect(), tr = stage.getBoundingClientRect();
+        flip.style.left = (sr.left - tr.left + (dir > 0 && two ? sz.w : 0)) + "px";
+        flip.style.top = (sr.top - tr.top) + "px";
+        flip.style.width = sz.w + "px"; flip.style.height = sr.height + "px";
+        flip.innerHTML = '<div class="gb-face front">' + flipOld + '<div class="gb-shade"></div></div>' +
+          '<div class="gb-face back">' + (backEl ? backEl.outerHTML : "") + '<div class="gb-shade"></div></div>';
+        Array.prototype.forEach.call(flip.querySelectorAll("[id]"), function (el) { el.removeAttribute("id"); });
+        stage.appendChild(flip);
+        var finn = flip.querySelector(".front .gb-in"); if (finn) finn.scrollTop = flipScroll;
+        var kill = function () { if (flip.parentNode) flip.remove(); };
+        flip.addEventListener("animationend", function (e) { if (e.target === flip) kill(); }); setTimeout(kill, 750);
+      } else if (dir) { void spread.offsetWidth; spread.classList.add(dir > 0 ? "turn-next" : "turn-prev"); }
       var p = pages[i], last = Math.min(pages.length, i + step);
       document.getElementById("gb-chap").textContent = p.kind === "ch" ? "第" + (p.ch + 1) + "章　" + BK.data[p.ch].t : p.kind === "idx" ? "索引" : p.kind === "kindle" ? "Kindle版のご案内" : "目次";
       document.getElementById("gb-pno").textContent = (two && last > i + 1 ? (i + 1) + "–" + last : (i + 1)) + " / " + pages.length;
