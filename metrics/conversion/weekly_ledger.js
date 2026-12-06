@@ -20,7 +20,7 @@ function main() {
   const files = fs.existsSync(raw) ? fs.readdirSync(raw).filter((f) => f.endsWith('.csv')).sort() : [];
   let rows = [];
   for (const f of files) {
-    if (f === 'period_summary.csv') continue;
+    if (f === 'period_summary.csv' || f === 'order_attribution.csv') continue;
     const m = f.match(/^([a-z]+)__/);
     if (!m) { console.error(`飛ばしました（名前が「媒体__…csv」でない）: ${f}`); continue; }
     rows = rows.concat(L.importChannelCsv(fs.readFileSync(path.join(raw, f), 'utf8'), m[1], f));
@@ -40,6 +40,14 @@ function main() {
     md.push('', '## 期間まとめ（日別が無い媒体の実測値）', '',
       '| 媒体 | 期間 | クリック | 注文 | 転換率 | 実測日時 | 出典 | メモ |', '|---|---|---|---|---|---|---|---|',
       ...period.map((r) => `| ${r.channel} | ${r.period} | ${r.clicks} | ${r.orders} | ${r.conversion_rate} | ${r.measured_at} | ${r.source} | ${r.note} |`));
+  }
+  const ap = path.join(raw, 'order_attribution.csv');
+  if (fs.existsSync(ap)) {
+    const { rows: ar, count } = L.buildAttribution(L.parseCsv(fs.readFileSync(ap, 'utf8')).records);
+    md.push('', '## 注文と投稿の結びつき', '',
+      `確定 ${count['確定']}件・候補 ${count['候補']}件・追えない ${count['追えない']}件（全${ar.length}件）。「追えない」は計測の穴です。`, '',
+      '| 注文日時 | 媒体 | 商品 | 売上(円) | 結びつき | 候補・理由 | 出典 |', '|---|---|---|---|---|---|---|',
+      ...ar.map((r) => `| ${r.ordered_at} | ${r.channel} | ${r.item} | ${r.amount_yen} | ${r.status} | ${r.candidates} | ${r.source} |`));
   }
   const unv = [...ledger.filter((r) => r.conversion_rate === L.UNVERIFIED).map((r) => `${r.week_start}週 ${r.channel}`),
     ...period.filter((r) => r.conversion_rate === L.UNVERIFIED).map((r) => `${r.channel} ${r.period}`)];

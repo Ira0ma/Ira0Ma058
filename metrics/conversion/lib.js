@@ -191,6 +191,20 @@ function buildPeriodSummary(records) {
   });
 }
 
+// ---- 注文と投稿の結びつき（確定／候補／追えない） ----
+// 列: ordered_at, channel, item, amount_yen, status, candidates, source
+const ATTR_STATUS = ['確定', '候補', '追えない'];
+function buildAttribution(records) {
+  const rows = records.map((r) => ({
+    ordered_at: r.ordered_at, channel: r.channel, item: r.item,
+    amount_yen: toCount(r.amount_yen) ?? UNVERIFIED,
+    status: ATTR_STATUS.includes(r.status) ? r.status : UNVERIFIED,
+    candidates: r.candidates || '', source: r.source || UNVERIFIED,
+  }));
+  const count = Object.fromEntries([...ATTR_STATUS, UNVERIFIED].map((k) => [k, rows.filter((r) => r.status === k).length]));
+  return { rows, count };
+}
+
 // ---- ② Amazon クリック内訳 ----
 // clickRows: ASIN別クリックの行、linkMap: ASIN → 投稿（post_id, item_name, url）
 function amazonBreakdown(clickRecords, header, linkMapRecords, linkHeader, file) {
@@ -253,5 +267,5 @@ function judgeAmazonPage(html, status) {
 
 module.exports = {
   UNVERIFIED, ALIASES, parseCsv, sliceFromHeader, toCsv, findColumn, requireColumns, toCount, normDate, weekStart,
-  buildWeeklyLedger, importChannelCsv, buildPeriodSummary, amazonBreakdown, judgeAmazonPage,
+  buildWeeklyLedger, importChannelCsv, buildPeriodSummary, buildAttribution, amazonBreakdown, judgeAmazonPage,
 };

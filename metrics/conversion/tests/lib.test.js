@@ -114,3 +114,10 @@ test('期間まとめ: 両方ある時だけ転換率、空欄は未確認', () 
   assert.strictEqual(p[1].orders, '未確認');
   assert.strictEqual(p[1].conversion_rate, '未確認');
 });
+
+test('注文の結びつき: 確定・候補・追えないを数え、知らない状態は未確認', () => {
+  const { records } = L.parseCsv('ordered_at,channel,item,amount_yen,status,candidates,source\na,rakuten,x,"2,490",確定,,s\nb,rakuten,y,100,候補,,s\nc,rakuten,z,1,追えない,,s\nd,rakuten,w,1,たぶん,,s\n');
+  const { rows, count } = L.buildAttribution(records);
+  assert.strictEqual(rows[0].amount_yen, 2490);
+  assert.deepStrictEqual(count, { '確定': 1, '候補': 1, '追えない': 1, '未確認': 1 });
+});
