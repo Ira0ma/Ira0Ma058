@@ -1,0 +1,7 @@
+# 売上・クリックの実数はリポジトリ（公開）に入れない
+data/raw/*
+data/links/*
+out/*
+!data/raw/.gitkeep
+!data/links/.gitkeep
+!out/.gitkeep
