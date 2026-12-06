@@ -121,3 +121,11 @@ test('注文の結びつき: 確定・候補・追えないを数え、知らな
   assert.strictEqual(rows[0].amount_yen, 2490);
   assert.deepStrictEqual(count, { '確定': 1, '候補': 1, '追えない': 1, '未確認': 1 });
 });
+
+test('Amazon公式レポートの「Other」1行（商品別なし）も合計に入れる', () => {
+  const c = L.parseCsv('日付,カテゴリー,商品名,ASIN,クリック数,注文済み商品\n12-06-2026,-,-,Other,94.0,6.0\n');
+  const { rows, total } = L.amazonBreakdown(c.records, c.header, null, null, 'c.csv');
+  assert.strictEqual(total, 94);
+  assert.strictEqual(rows[0].asin, 'Other（商品別なし）');
+  assert.strictEqual(rows[0].url, ''); // 開くページは無い
+});

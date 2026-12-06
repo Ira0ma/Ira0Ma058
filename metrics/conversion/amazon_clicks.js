@@ -41,6 +41,7 @@ async function main() {
   if (process.argv.includes('--check')) {
     let fails = 0;
     for (const r of rows) {
+      if (!r.url) continue; // 商品の無い集計行（Other）は開かない
       const page = await fetchPage(r.url);
       Object.assign(r, L.judgeAmazonPage(page.html, page.status), { checked_at: new Date().toISOString() });
       fails = page.status === 0 ? fails + 1 : 0;

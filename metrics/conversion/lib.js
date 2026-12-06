@@ -224,8 +224,10 @@ function amazonBreakdown(clickRecords, header, linkMapRecords, linkHeader, file)
   }
   const byAsin = new Map();
   for (const r of clickRecords) {
-    const asin = String(r[m.asin] || '').toUpperCase();
-    if (!/^[A-Z0-9]{10}$/.test(asin)) continue;
+    let asin = String(r[m.asin] || '').toUpperCase();
+    // 公式レポートが商品別に分けず「Other」1行にまとめることがある（2026-12-06の実物で確認）
+    if (asin === 'OTHER') asin = 'Other（商品別なし）';
+    else if (!/^[A-Z0-9]{10}$/.test(asin)) continue;
     const c = toCount(r[m.clicks]);
     const cur = byAsin.get(asin) || { asin, item_name: nameCol ? r[nameCol] : '', clicks: 0, missing: false };
     if (c == null) cur.missing = true; else cur.clicks += c;
@@ -238,7 +240,7 @@ function amazonBreakdown(clickRecords, header, linkMapRecords, linkHeader, file)
       item_name: x.item_name,
       clicks: x.missing ? UNVERIFIED : x.clicks,
       post_ids: posts.length ? posts.map((p) => p.post_id).join(' ') : UNVERIFIED,
-      url: (posts.find((p) => p.url) || {}).url || `https://www.amazon.co.jp/dp/${x.asin}`,
+      url: (posts.find((p) => p.url) || {}).url || (x.asin.startsWith('Other') ? '' : `https://www.amazon.co.jp/dp/${x.asin}`),
     };
   });
   const total = rows.reduce((s, r) => s + (typeof r.clicks === 'number' ? r.clicks : 0), 0);
