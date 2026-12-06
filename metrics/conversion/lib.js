@@ -46,12 +46,21 @@ const ALIASES = {
   date: ['date', '日付', '日', '成果発生日', '注文日', '集計日'],
   channel: ['channel', '媒体'],
   clicks: ['clicks', 'クリック数', 'クリック', 'click'],
-  orders: ['orders', '注文数', '注文', '成果件数', '売上件数', '発送済み商品数', '購入数', '件数'],
+  orders: ['orders', '注文数', '注文', '成果件数', '売上件数', 'sales', '発送済み商品数', '購入数', '件数'],
   asin: ['asin', 'ASIN'],
-  item_name: ['item_name', '商品名', 'タイトル', '商品'],
-  post_id: ['post_id', '投稿ID', '投稿'],
+  item_name: ['item_name', 'product_name', '商品名', 'タイトル', '商品'],
+  post_id: ['post_id', 'placement', '投稿ID', '投稿', '掲載先'],
   url: ['url', 'item_url', 'リンク先', 'URL'],
 };
+
+// レポートの上に題名・空行がある形式（楽天の期間別レポートなど）に対応：
+// key の列名を含む最初の行を見出しとみなし、そこから下を返す。見つからなければそのまま返す。
+function sliceFromHeader(text, key) {
+  const lines = String(text).replace(/^\uFEFF/, '').split(/\r?\n/);
+  const want = ALIASES[key].map((a) => a.toLowerCase());
+  const i = lines.findIndex((ln) => ln.split(',').some((c) => want.includes(c.replace(/"/g, '').trim().toLowerCase())));
+  return i > 0 ? lines.slice(i).join('\n') : text;
+}
 
 function findColumn(header, key) {
   const want = ALIASES[key].map((a) => a.toLowerCase());
@@ -135,7 +144,7 @@ function buildWeeklyLedger(rows, channels) {
       if (a.clicksMissing || a.ordersMissing) note = '一部の日が未確認';
       else if (a.clicks === 0) { rate = '—'; note = 'クリック0'; }
       else rate = (Math.round((a.orders / a.clicks) * 10000) / 100).toFixed(2) + '%';
-      if (!note && a.days < 7) note = `${a.days}日分のみ`;
+      if (!note && a.days < 7) note = `レポートに行のある日: ${a.days}日（行の無い日は0か未確認）`;
       out.push({ week_start: w, channel: c, clicks, orders, conversion_rate: rate, days: a.days, note, sources: [...a.sources].join(' ') });
     }
   }
@@ -144,7 +153,7 @@ function buildWeeklyLedger(rows, channels) {
 
 // 取り込み：1ファイル＝1媒体。date・clicks・orders の列を読む（clicks/orders の片方が無い媒体は 未確認）
 function importChannelCsv(text, channel, file) {
-  const { header, records } = parseCsv(text);
+  const { header, records } = parseCsv(sliceFromHeader(text, 'date'));
   const map = requireColumns(header, ['date'], file);
   const cCol = findColumn(header, 'clicks');
   const oCol = findColumn(header, 'orders');
@@ -174,6 +183,7 @@ function amazonBreakdown(clickRecords, header, linkMapRecords, linkHeader, file)
     const lk = requireColumns(linkHeader, ['asin', 'post_id'], 'link_map');
     const lu = findColumn(linkHeader, 'url');
     for (const r of linkMapRecords) {
+      if (!r[lk.post_id]) continue; // 掲載先が空欄＝未確認
       const a = r[lk.asin].toUpperCase();
       const list = lm.get(a) || [];
       list.push({ post_id: r[lk.post_id], url: lu ? r[lu] : '' });
@@ -224,6 +234,6 @@ function judgeAmazonPage(html, status) {
 }
 
 module.exports = {
-  UNVERIFIED, ALIASES, parseCsv, toCsv, findColumn, requireColumns, toCount, normDate, weekStart,
+  UNVERIFIED, ALIASES, parseCsv, sliceFromHeader, toCsv, findColumn, requireColumns, toCount, normDate, weekStart,
   buildWeeklyLedger, importChannelCsv, amazonBreakdown, judgeAmazonPage,
 };

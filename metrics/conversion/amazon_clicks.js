@@ -34,7 +34,7 @@ async function main() {
   const mapFile = arg('--map');
   const expect = arg('--expect') ? Number(arg('--expect')) : null;
   const out = path.resolve(__dirname, arg('--out', 'out'));
-  const c = L.parseCsv(fs.readFileSync(clicksFile, 'utf8'));
+  const c = L.parseCsv(L.sliceFromHeader(fs.readFileSync(clicksFile, 'utf8'), 'asin'));
   const m = mapFile && fs.existsSync(mapFile) ? L.parseCsv(fs.readFileSync(mapFile, 'utf8')) : null;
   const { rows, total } = L.amazonBreakdown(c.records, c.header, m && m.records, m && m.header, path.basename(clicksFile));
 

@@ -92,3 +92,17 @@ test('実行: Amazon内訳が実測49件と合わない時は終了コード3で
   assert.strictEqual(r.status, 3);
   assert.match(r.stdout.toString(), /不一致：差 -9件/);
 });
+
+test('楽天の期間別レポート形式（題名行・空行・日英2段の見出し）を読める', () => {
+  const text = '﻿"期間別成果: 2026.11"\n\n発生日,成果報酬,クリック数,売上件数,売上金額\ndate,rewards,clicks,sales,amount\n2026-11-05,74,2,1,2490\n2026-11-15,289,75,2,11980\n';
+  const rows = L.importChannelCsv(text, 'rakuten', 'r.csv');
+  assert.strictEqual(rows.length, 2); // 英語の見出し行は飛ばす
+  assert.deepStrictEqual(rows.map((r) => [r.clicks, r.orders]), [[2, 1], [75, 2]]); // 注文＝売上件数（売上金額ではない）
+});
+
+test('対応表の掲載先が空欄の品は「未確認」のまま', () => {
+  const c = L.parseCsv('ASIN,クリック数\nB000000001,3\n');
+  const m = L.parseCsv('asin,product_name,placement\nB000000001,"品A",""\n');
+  const { rows } = L.amazonBreakdown(c.records, c.header, m.records, m.header, 'c.csv');
+  assert.strictEqual(rows[0].post_ids, '未確認');
+});
