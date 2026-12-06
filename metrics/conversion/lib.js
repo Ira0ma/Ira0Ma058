@@ -173,6 +173,24 @@ function importChannelCsv(text, channel, file) {
   return rows;
 }
 
+// ---- 期間まとめ（日別が無い媒体の実測値：Amazonの月累計・30日、noteのダッシュボードなど） ----
+// 列: channel, period, clicks, orders, measured_at, source, note（数字が空欄＝未確認）
+function buildPeriodSummary(records) {
+  return records.map((r) => {
+    const clicks = toCount(r.clicks);
+    const orders = toCount(r.orders);
+    let rate = UNVERIFIED;
+    if (clicks != null && orders != null) rate = clicks === 0 ? '—' : (Math.round((orders / clicks) * 10000) / 100).toFixed(2) + '%';
+    return {
+      channel: r.channel, period: r.period,
+      clicks: clicks == null ? UNVERIFIED : clicks,
+      orders: orders == null ? UNVERIFIED : orders,
+      conversion_rate: rate,
+      measured_at: r.measured_at || UNVERIFIED, source: r.source || UNVERIFIED, note: r.note || '',
+    };
+  });
+}
+
 // ---- ② Amazon クリック内訳 ----
 // clickRows: ASIN別クリックの行、linkMap: ASIN → 投稿（post_id, item_name, url）
 function amazonBreakdown(clickRecords, header, linkMapRecords, linkHeader, file) {
@@ -235,5 +253,5 @@ function judgeAmazonPage(html, status) {
 
 module.exports = {
   UNVERIFIED, ALIASES, parseCsv, sliceFromHeader, toCsv, findColumn, requireColumns, toCount, normDate, weekStart,
-  buildWeeklyLedger, importChannelCsv, amazonBreakdown, judgeAmazonPage,
+  buildWeeklyLedger, importChannelCsv, buildPeriodSummary, amazonBreakdown, judgeAmazonPage,
 };

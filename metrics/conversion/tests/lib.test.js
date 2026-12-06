@@ -106,3 +106,11 @@ test('対応表の掲載先が空欄の品は「未確認」のまま', () => {
   const { rows } = L.amazonBreakdown(c.records, c.header, m.records, m.header, 'c.csv');
   assert.strictEqual(rows[0].post_ids, '未確認');
 });
+
+test('期間まとめ: 両方ある時だけ転換率、空欄は未確認', () => {
+  const { records } = L.parseCsv('channel,period,clicks,orders,measured_at,source,note\namazon,2026-12累計,2,0,2026-12-03 09:33,台帳,\namazon,過去30日,49,,2026-12-03 09:33,台帳,\n');
+  const p = L.buildPeriodSummary(records);
+  assert.strictEqual(p[0].conversion_rate, '0.00%');
+  assert.strictEqual(p[1].orders, '未確認');
+  assert.strictEqual(p[1].conversion_rate, '未確認');
+});

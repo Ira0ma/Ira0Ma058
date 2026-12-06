@@ -20,6 +20,7 @@ function main() {
   const files = fs.existsSync(raw) ? fs.readdirSync(raw).filter((f) => f.endsWith('.csv')).sort() : [];
   let rows = [];
   for (const f of files) {
+    if (f === 'period_summary.csv') continue;
     const m = f.match(/^([a-z]+)__/);
     if (!m) { console.error(`飛ばしました（名前が「媒体__…csv」でない）: ${f}`); continue; }
     rows = rows.concat(L.importChannelCsv(fs.readFileSync(path.join(raw, f), 'utf8'), m[1], f));
@@ -32,7 +33,17 @@ function main() {
     '数字が無い所は推測せず「未確認」と出しています。', '',
     '| 週（月曜始まり） | 媒体 | クリック | 注文 | 転換率 | 日数 | メモ |', '|---|---|---|---|---|---|---|',
     ...ledger.map((r) => `| ${r.week_start} | ${r.channel} | ${r.clicks} | ${r.orders} | ${r.conversion_rate} | ${r.days} | ${r.note} |`)];
+  const ps = path.join(raw, 'period_summary.csv');
+  const period = fs.existsSync(ps) ? L.buildPeriodSummary(L.parseCsv(fs.readFileSync(ps, 'utf8')).records) : [];
   if (!ledger.length) md.push('| — | （データ未投入） | 未確認 | 未確認 | 未確認 | 0 | data/raw にレポートCSVを置いてください |');
+  if (period.length) {
+    md.push('', '## 期間まとめ（日別が無い媒体の実測値）', '',
+      '| 媒体 | 期間 | クリック | 注文 | 転換率 | 実測日時 | 出典 | メモ |', '|---|---|---|---|---|---|---|---|',
+      ...period.map((r) => `| ${r.channel} | ${r.period} | ${r.clicks} | ${r.orders} | ${r.conversion_rate} | ${r.measured_at} | ${r.source} | ${r.note} |`));
+  }
+  const unv = [...ledger.filter((r) => r.conversion_rate === L.UNVERIFIED).map((r) => `${r.week_start}週 ${r.channel}`),
+    ...period.filter((r) => r.conversion_rate === L.UNVERIFIED).map((r) => `${r.channel} ${r.period}`)];
+  md.push('', `## 未確認のまま残る項目（${unv.length}件）`, '', ...(unv.length ? unv.map((u) => `- ${u}`) : ['- なし']));
   fs.writeFileSync(path.join(out, 'weekly_ledger.md'), md.join('\n') + '\n');
   console.log(`台帳を書きました: ${path.join(out, 'weekly_ledger.csv')}（${ledger.length}行）`);
 }
