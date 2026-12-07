@@ -1,0 +1,6 @@
+{
+  "_note": "投稿前ゲートの設定。freshness_hours は主任の設計値（24時間超で REVIEW、72時間超で BLOCK）。daily_limits（媒体ごとの1日の上限）と registered_url_prefixes（登録済みURLの一覧、前方一致）は主任の確定待ちのため空。空の間は、その検査を REVIEW（未確認）にする。",
+  "freshness_hours": { "review": 24, "block": 72 },
+  "daily_limits": { "room": null, "x": null, "threads": null, "instagram": null, "pinterest": null, "note": null },
+  "registered_url_prefixes": []
+}
