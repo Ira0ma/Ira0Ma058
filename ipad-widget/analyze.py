@@ -196,8 +196,11 @@ def yahoo(symbol, interval, rng, fixture=None):
     rows, vol = [], {}
     for i, t in enumerate(res.get("timestamp") or []):
         o, h, l, c = q["open"][i], q["high"][i], q["low"][i], q["close"][i]
-        if None in (o, h, l, c):
-            continue
+        if None in (o, h, l, c) or min(o, h, l, c) <= 0:
+            continue  # Yahoo sometimes stamps a half-formed candle with 0s (the current ^VIX
+            # week, 2026-12-07: open/low 0.0 beside a real high/close). The page's payload
+            # check rejects any row at 0, which failed the whole instrument and left the
+            # home page's 市場の空気 tab stuck on its loading note.
         rows.append([t, o, h, l, c])
         v = (q.get("volume") or [None] * (i + 1))[i]
         if v:
@@ -218,6 +221,11 @@ def yahoo(symbol, interval, rng, fixture=None):
                 rows[-1][0] = b
             if t in vol:
                 vol[b] = vol.get(b, 0) + vol.pop(t)
+    # Yahoo can also repeat a timestamp or leave the tail out of order after the fold above
+    # (^TNX hourly, 2026-12-07: the last two rows shared one timestamp). The page's payload
+    # check requires strictly increasing times, so sort and keep the last row per timestamp.
+    rows.sort(key=lambda r: r[0])
+    rows = [r for i, r in enumerate(rows) if i + 1 == len(rows) or rows[i + 1][0] != r[0]]
     VOLUME[(symbol, interval)] = vol
     return rows
 
@@ -1016,7 +1024,13 @@ def one(key, sym, spot_sym, fixture, prev=None):
             if not old_rows or not new_rows:
                 continue
             have = {r[0] for r in new_rows}
-            kept = [r for r in old_rows if r[0] not in have]
+            # A kept row must pass the page's payload check (finite numbers, all four
+            # prices above 0). The 2026-12-07 ^VIX week carried open/low of 0: the
+            # source filter in yahoo() dropped it, and this merge put the corrupt
+            # row straight back from the previous publication.
+            kept = [r for r in old_rows if r[0] not in have and len(r) >= 5
+                    and all(isinstance(v, (int, float)) and v == v and abs(v) != float("inf") for v in r[:5])
+                    and min(r[1:5]) > 0]
             if kept:
                 print(key, tf, f"kept {len(kept)} previously published candles the source dropped")
                 candles[tf] = sorted(new_rows + kept, key=lambda r: r[0])[-cap:]
