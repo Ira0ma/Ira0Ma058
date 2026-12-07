@@ -103,3 +103,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/data-live-gen.yml/enable"
+      - name: Keep the watchdog chain alive (DS-02 revision 1, 2026-12-08)
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run watchdog.yml --repo "${{ github.repository }}" --ref claude/amazon-affiliate-articles
