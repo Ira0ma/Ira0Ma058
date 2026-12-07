@@ -8,9 +8,13 @@ name: Watchdog - restart generation when market.json stops
 #
 # WATCHDOG_MODE:
 #   observe … 見るだけ。判断と「起こすはずだった」記録を実行の要約欄に残すが、起動も Issue 作成もしない（試運転）
-#   act     … 実際に起動し、知らせる。統括の検収後にここを act に変える
+#   act     … 実際に起動し、知らせる（2026-12-08 Boss決定で act 化）
 # 既存の起動の仕組み（pages-every-15min 系、各ワークフローの自己連鎖、鮮度ゲート）とは併用する。
 # 番犬は workflow_dispatch で起こすだけなので、生成側の鮮度ゲートや同時実行の制御はそのまま効く。
+#
+# 起動率の対策（2026-12-08、DS-02改訂1）：試運転では予定起動24回中4回しか始まらなかったため、
+# (1) 実行の最後に次の番犬を自分で予約する（自己連鎖）、(2) data-live-gen.yml の実行からも
+# 番犬を起こす（併走）ようにした。同時実行の制御（concurrency）で、重なった分は1実行＋1待ちに収まる。
 
 on:
   schedule:
@@ -27,7 +31,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  WATCHDOG_MODE: observe
+  WATCHDOG_MODE: act
 
 jobs:
   watch:
@@ -100,3 +104,10 @@ jobs:
             echo "| $(echo "$out" | jq -r '.checkedAt // "-"') | $(echo "$out" | jq -r '.ageMin // "-"') | ${stale} | ${action} | $(echo "$out" | jq -r '.detail.backup // "-"') | $(echo "$out" | jq -r '.detail.site // "-"') |" >> "$GITHUB_STEP_SUMMARY"
             if [ "$i" -lt 11 ]; then sleep 300; fi
           done
+      - name: Book the next watchdog run (self-chain)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref_name }}
+        run: gh workflow run watchdog.yml --repo "$REPO" --ref "$REF" || echo "次の番犬の予約に失敗"
