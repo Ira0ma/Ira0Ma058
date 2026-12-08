@@ -212,11 +212,18 @@ test("コマンド：終了コード 0/1/2/3 と observe の記録（売上の�
   assert.doesNotMatch(JSON.stringify(lines), /売上|報酬|revenue|reward|sales/i);
 });
 
-test("既定の設定ファイル：鮮度は24/72時間、上限と登録URLは未設定（REVIEW になる）", () => {
+test("既定の設定ファイル：鮮度は24/72時間、ROOM の上限は1日2件、他の媒体の上限と登録URLは未設定（REVIEW）", () => {
   const cfg = G.loadConfig();
   assert.deepEqual(cfg.freshness_hours, { review: 24, block: 72 });
+  assert.equal(cfg.daily_limits.room, 2);
+  for (const ch of ["x", "threads", "instagram", "pinterest", "note"]) assert.equal(cfg.daily_limits[ch], null, ch);
   assert.deepEqual(cfg.registered_url_prefixes, []);
   const r = G.evaluate(base({ config: cfg }));
   assert.equal(r.verdict, G.REVIEW);
-  assert.deepEqual([...new Set(checks(r, G.REVIEW))].sort(), [13, 2]);
+  assert.deepEqual([...new Set(checks(r, G.REVIEW))], [2]);
+  // ROOM：当日1件なら通る、2件で上限到達（BLOCK）
+  const h = G.readJsonOrJsonl(path.join(FIX, "history.jsonl"));
+  const room = (n) => Array.from({ length: n }, (_, i) => ({ postId: `R08${i}`, channel: "room", item_url: `https://item.rakuten.co.jp/sample-shop/y${i}/`, asset_id: `B${i}`, date: "2026-12-08" }));
+  assert.ok(!checks(G.evaluate(base({ config: cfg, history: [...h, ...room(1)] })), G.BLOCK).includes(13));
+  assert.ok(checks(G.evaluate(base({ config: cfg, history: [...h, ...room(2)] })), G.BLOCK).includes(13));
 });

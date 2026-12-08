@@ -68,7 +68,7 @@ node gate.js --channel room --meta meta.json \
 | `--price`（任意） | 価格チェッカーの出力 JSON。`post_id` か `item_url` が同じ行を使う |
 | `--history`（任意） | 過去の投稿（JSONL・JSON配列・CSV）。列は `postId`・`channel`・`item_url`・`asset_id`・`date`（JST の日付） |
 | `--watchdog`（任意） | 番犬（`ipad-widget/watchdog.js`）の最新の出力1行 |
-| `gate-config.json` | 鮮度の基準（24時間超 REVIEW・72時間超 BLOCK）、媒体ごとの1日の上限、登録済みURLの一覧（前方一致）。上限と一覧は主任の確定待ちで空。空の間はその検査を REVIEW にする |
+| `gate-config.json` | 鮮度の基準（24時間超 REVIEW・72時間超 BLOCK）、媒体ごとの1日の上限（ROOM は2件、他は確定待ちで空）、登録済みURLの一覧（前方一致、確定待ちで空）。空の間はその検査を REVIEW にする |
 
 判定の寄せ方：post-lint の NG は BLOCK、要確認は REVIEW。価格チェッカーの「差異あり」は BLOCK、「要確認」「取得不可」は REVIEW。**確かめられなかったもの（材料がない・読めない）は PASS にしない**。
 
