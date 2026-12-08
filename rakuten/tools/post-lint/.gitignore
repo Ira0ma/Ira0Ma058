@@ -1,0 +1,2 @@
+# 投稿前ゲートの observe 記録（公開リポジトリに投稿IDなどを載せないため、既定では入れない）
+gate-results.jsonl

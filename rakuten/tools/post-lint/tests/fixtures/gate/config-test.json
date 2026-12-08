@@ -1,0 +1,5 @@
+{
+  "freshness_hours": { "review": 24, "block": 72 },
+  "daily_limits": { "room": 3, "x": 5, "threads": 5, "instagram": 2, "pinterest": 5, "note": 1 },
+  "registered_url_prefixes": ["https://item.rakuten.co.jp/sample-shop/", "https://www.amazon.co.jp/dp/B0SAMPLE01"]
+}
