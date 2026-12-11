@@ -3988,7 +3988,8 @@ window.renderAirHome = renderAirHome;
     if (e.cancel) { if (eqShown && eqShown.id === e.id) { eqShown = null; eqPaint(); } return; }
     if (!(Date.now() - e.at < EQ_SHOW)) return;
     var fresh = !eqShown || eqShown.id !== e.id;
-    if (eqShown && !fresh && !live) return;  // the history repeats what is already shown
+    // 同じ地震の続報（震源・津波の確定など）は履歴経由でも表示を更新する。内容が同じ繰り返しだけ捨てる
+    if (eqShown && !fresh && eqShown.head === e.head && eqShown.line === e.line && eqShown.note === e.note && eqShown.warn === e.warn) return;
     if (eqShown && fresh && eqShown.at > e.at) return;  // keep the newest quake
     var louder = !eqShown || fresh || (e.warn && !eqShown.warn);
     eqShown = e; eqPaint();
@@ -4245,7 +4246,10 @@ window.renderAirHome = renderAirHome;
       getJson("https://api.p2pquake.net/v2/history?codes=551&limit=20").then(function (list) {
         var hit = list.filter(function (m) { return m.earthquake && Date.now() - eqTime(m.earthquake.time) < 3600e3 && (m.points || []).some(function (p) { return p.pref === pref && p.scale >= 10; }); })[0];
         var sc = hit && Math.max.apply(null, hit.points.filter(function (p) { return p.pref === pref; }).map(function (p) { return p.scale; }));
-        flag("eq", hit, hit ? pref + "で震度" + ((SC[sc] || [])[0] || "") + "の地震（" + hm(eqTime(hit.earthquake.time)) + "）" : "", hit ? (sc >= 50 ? "強い揺れ" : "震度" + ((SC[sc] || [])[0] || "")) : "なし");
+        // 地元で揺れていなくても、全国で震度3以上の地震があれば警告枠と食い違わないよう札にも出す
+        var big = !hit && list.filter(function (m) { var q = m.earthquake; return q && Date.now() - eqTime(q.time) < 3600e3 && (q.maxScale >= 30 || q.domesticTsunami === "Watch" || q.domesticTsunami === "Warning"); })[0];
+        if (big) flag("eq", true, ((big.earthquake.hypocenter || {}).name || "震源 調査中") + "で最大震度" + ((SC[big.earthquake.maxScale] || [])[0] || "") + "の地震（" + hm(eqTime(big.earthquake.time)) + "）", "最大震度" + ((SC[big.earthquake.maxScale] || [])[0] || ""));
+        else flag("eq", hit, hit ? pref + "で震度" + ((SC[sc] || [])[0] || "") + "の地震（" + hm(eqTime(hit.earthquake.time)) + "）" : "", hit ? (sc >= 50 ? "強い揺れ" : "震度" + ((SC[sc] || [])[0] || "")) : "なし");
       }).catch(function () { flag("eq", false, "", "取得失敗"); });
       getJson("typhoon.json").then(function (j) {
         var near = null, anyTy = (j.items || []).some(function (ty) { return (ty.track || []).length; });  // パネルに出る台風・熱帯低気圧があるか（ボタンの表示と食い違わせない）
