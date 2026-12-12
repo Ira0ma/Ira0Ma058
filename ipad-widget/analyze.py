@@ -1081,7 +1081,19 @@ def one(key, sym, spot_sym, fixture, prev=None):
                             and (r[0] < prev_last or r[0] + period + 900 <= prev_at) else r
                             for r in new_rows]
                 candles[tf] = new_rows
-            if not old_rows or not new_rows:
+            if not new_rows and old_rows:
+                # The source returned nothing usable for this timeframe — on the weekend
+                # the filtered 1m/5m series can empty out entirely once the source stops
+                # returning Friday rows. Keep the previously published bars instead of
+                # publishing an empty array (2026-12-13, GOLD/SILVER/USOIL 1m/5m).
+                kept_all = [r for r in old_rows if len(r) >= 5
+                            and all(isinstance(v, (int, float)) and v == v and abs(v) != float("inf") for v in r[:5])
+                            and min(r[1:5]) > 0]
+                if kept_all:
+                    print(key, tf, f"kept all {len(kept_all)} previously published candles; source empty")
+                    candles[tf] = kept_all[-cap:]
+                continue
+            if not old_rows:
                 continue
             have = {r[0] for r in new_rows}
             # A kept row must pass the page's payload check (finite numbers, all four
