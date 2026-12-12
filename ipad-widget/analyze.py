@@ -801,17 +801,24 @@ def gap_samples(hist, m1):
 
 def shift_by_gaps(rows, seconds, samples):
     """Move each candle by the median gap of the samples around it (the nearest sample when none is near).
-    Candles shorter than an hour take the gap of their hour, so 1m-30m highs and lows match the 1h candle."""
+    Candles shorter than an hour take the gap of their hour, so 1m-30m highs and lows match the 1h candle.
+    The candle still forming at the latest sample (and any after it) takes the latest gap instead of the
+    median: in a fast move the gap drifts by dollars within the hour, and the median of the hour left the
+    newest close $1-3 off the live spot (seen 12-10 and 12-11). Daily and longer candles keep the median."""
     ts = [t for t, _ in samples]
     for r in rows:
-        start, seconds = (r[0] - r[0] % 3600, 3600) if seconds < 3600 else (r[0], seconds)
+        start, span = (r[0] - r[0] % 3600, 3600) if seconds < 3600 else (r[0], seconds)
+        if ts and span < 86400 and start + span > ts[-1]:
+            g = samples[-1][1]
+            r[1:] = [v + g for v in r[1:]]
+            continue
         lo = bisect.bisect_left(ts, start - GAP_WINDOW)
-        hi = bisect.bisect_right(ts, start + seconds + GAP_WINDOW)
+        hi = bisect.bisect_right(ts, start + span + GAP_WINDOW)
         if hi > lo:
             near = sorted(g for _, g in samples[lo:hi])
             g = near[len(near) // 2]
         else:
-            mid = start + seconds / 2
+            mid = start + span / 2
             i = bisect.bisect_left(ts, mid)
             g = min(samples[max(i - 1, 0):i + 1], key=lambda s: abs(s[0] - mid))[1]
         r[1:] = [v + g for v in r[1:]]
