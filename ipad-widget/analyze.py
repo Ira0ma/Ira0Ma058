@@ -1062,12 +1062,23 @@ def one(key, sym, spot_sym, fixture, prev=None):
                 # complete then, and the recomputed futures-to-spot gap must not rewrite
                 # it — judged bars flipped across a Pivot line that way on 2026-12-12.
                 # The previous publication's last bar was still forming, so it takes fresh
-                # values: the snapshot-to-final step lands once and then holds.
+                # values: the snapshot-to-final step lands once and then holds. The last
+                # bar also freezes once its period ended well before the previous
+                # publication (the Friday close bar all weekend, when no later bar can
+                # appear; the margin covers the source's own delay).
                 old_map = {r[0]: r for r in old_rows if len(r) >= 5
                            and all(isinstance(v, (int, float)) and v == v and abs(v) != float("inf") for v in r[:5])
                            and min(r[1:5]) > 0}
                 prev_last = old_rows[-1][0]
-                new_rows = [old_map[r[0]] if r[0] in old_map and r[0] < prev_last else r
+                period = {"1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600,
+                          "4h": 14400, "1d": 86400, "1w": 604800, "1mo": 2629746}[tf]
+                try:
+                    prev_at = datetime.fromisoformat(
+                        str((prev or {}).get("updated", "")).replace("Z", "+00:00")).timestamp()
+                except ValueError:
+                    prev_at = 0
+                new_rows = [old_map[r[0]] if r[0] in old_map
+                            and (r[0] < prev_last or r[0] + period + 900 <= prev_at) else r
                             for r in new_rows]
                 candles[tf] = new_rows
             if not old_rows or not new_rows:
