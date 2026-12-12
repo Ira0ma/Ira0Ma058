@@ -599,7 +599,13 @@ def fetch_series(sym, fixture):
                 if got.get("1m") and got["1m"][-1][0] > _cache[sym]["1m"][-1][0] - 900:
                     yahoo_last = datetime.fromtimestamp(_cache[sym]["1m"][-1][0], timezone.utc)
                     for tf, rows in got.items():
-                        _cache[sym][tf] = rows
+                        # Merge, do not replace: OKX only returns recent bars, and
+                        # wholesale replacement threw away Yahoo's older bars — on the
+                        # weekend that emptied the 1m/5m series once weekend bars were
+                        # filtered out (2026-12-13). Yahoo history stays, OKX wins the
+                        # overlap it covers.
+                        older = [r for r in _cache[sym][tf] if r[0] < rows[0][0]]
+                        _cache[sym][tf] = older + rows
                     print(sym, "Yahoo intraday stale or holed (last bar", yahoo_last.isoformat() + ")",
                           "-> OKX perpetual candles in use")
             except Exception as e:
