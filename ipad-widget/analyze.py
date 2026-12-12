@@ -490,6 +490,26 @@ def _session_open(now=None):
     return True
 
 
+# Instruments whose market shuts for the weekend but whose OKX perpetual trades through it.
+# The hole-triggered fallback has no session gate (2026-11-28, so Friday-evening bars come
+# back after the close), so while a November hole sat in the judgement window the fallback
+# stayed engaged all weekend and Saturday/Sunday bars were published and judged (C-54,
+# 2026-12-12). Bars starting inside the weekend closure are not published for these keys;
+# Friday-evening bars (starting before Fri 22:00 UTC) still are, so the C-13 recovery is
+# untouched. Completed bars are also frozen at their first completed publication for these
+# keys: the futures-to-spot gap is recomputed every run, and when it jumps the whole
+# published history used to shift with it, rewriting bars already judged (C-52).
+WEEKEND_KEYS = {"gold", "silver", "usoil"}
+
+
+def _in_weekend_closure(t):
+    """True when epoch t starts inside the weekend closure, Fri 22:00 to Sun 22:00 UTC
+    (Sat 07:00 to Mon 07:00 JST) — the same boundary _session_open uses."""
+    dt = datetime.fromtimestamp(t, timezone.utc)
+    wd, hh = dt.weekday(), dt.hour
+    return wd == 5 or (wd == 6 and hh < 22) or (wd == 4 and hh >= 22)
+
+
 def _stale(rows, minutes=30):
     return bool(rows) and time.time() - rows[-1][0] > minutes * 60
 
@@ -906,6 +926,17 @@ def one(key, sym, spot_sym, fixture, prev=None):
         except Exception as e:
             print("dxy computed fallback unavailable:", e)
     m1, m5, m15, h1, d1, w1, mo = (ser[tf] for tf in ("1m", "5m", "15m", "1h", "1d", "1w", "1mo"))
+    if key in WEEKEND_KEYS:
+        # No bars from inside the weekend closure (C-54): the OKX fallback and Yahoo's own
+        # Saturday indicative rows both supply them. Filtering here, before the basis shift
+        # and the daily rebuild, keeps dailies, prevClose and the published price on the
+        # Friday session all weekend. Friday-evening bars start before the closure and stay,
+        # so the C-13 Friday-night recovery is untouched.
+        m1 = [r for r in m1 if not _in_weekend_closure(r[0])]
+        m5 = [r for r in m5 if not _in_weekend_closure(r[0])]
+        m15 = [r for r in m15 if not _in_weekend_closure(r[0])]
+        h1 = [r for r in h1 if not _in_weekend_closure(r[0])]
+        d1 = [r for r in d1 if not _in_weekend_closure(r[0])]
     # Futures trade above spot (XM/XS quote spot), so metals are moved onto the spot price by the
     # futures-to-spot gap. Without a spot quote this hour, the last known gap is reused for a while.
     spot, shift, adjusted, hist = None, None, None, None
@@ -965,14 +996,18 @@ def one(key, sym, spot_sym, fixture, prev=None):
             check(key, price, h1, m15, as_of)
         except Exception as e:  # a log line must never cost the data
             print(key, "check failed:", e)
-    if spot is not None and spot_ts:
+    # Inside the weekend closure the published price also stays on the Friday session for
+    # the weekend keys (C-54): a weekend indicative spot quote or the OKX oil ticker would
+    # otherwise move the tile while the bars stand still.
+    weekend_now = key in WEEKEND_KEYS and _in_weekend_closure(time.time())
+    if spot is not None and spot_ts and not weekend_now:
         # Publish the live spot quote itself, not the freshest candle close. The futures feed
         # behind the candles can trail the market by ten minutes or more (Yahoo GC=F is delayed),
         # which left the site price for gold visibly behind the live spot even though the candles
         # were basis-shifted onto it. The candle close above stays the fallback when no spot
         # quote answered this run (spot is None then), and the sanity check keeps the candle value.
         price, as_of = spot, spot_ts
-    elif pub_spot is not None and pub_ts:
+    elif pub_spot is not None and pub_ts and not weekend_now:
         price, as_of = pub_spot, pub_ts  # oil: the OKX CL ticker fetched above
     if key not in UTC_DAY and len(h1) > 24 * 60:
         d1 = ny_daily(h1)
@@ -1021,6 +1056,20 @@ def one(key, sym, spot_sym, fixture, prev=None):
         for tf, cap in caps.items():
             old_rows = (prev["candles"] or {}).get(tf) or []
             new_rows = candles.get(tf) or []
+            if key in WEEKEND_KEYS and old_rows and new_rows:
+                # Freeze completed bars at their first completed publication (C-52): a bar
+                # the previous publication already contained with a later bar after it was
+                # complete then, and the recomputed futures-to-spot gap must not rewrite
+                # it — judged bars flipped across a Pivot line that way on 2026-12-12.
+                # The previous publication's last bar was still forming, so it takes fresh
+                # values: the snapshot-to-final step lands once and then holds.
+                old_map = {r[0]: r for r in old_rows if len(r) >= 5
+                           and all(isinstance(v, (int, float)) and v == v and abs(v) != float("inf") for v in r[:5])
+                           and min(r[1:5]) > 0}
+                prev_last = old_rows[-1][0]
+                new_rows = [old_map[r[0]] if r[0] in old_map and r[0] < prev_last else r
+                            for r in new_rows]
+                candles[tf] = new_rows
             if not old_rows or not new_rows:
                 continue
             have = {r[0] for r in new_rows}
@@ -1034,6 +1083,12 @@ def one(key, sym, spot_sym, fixture, prev=None):
             if kept:
                 print(key, tf, f"kept {len(kept)} previously published candles the source dropped")
                 candles[tf] = sorted(new_rows + kept, key=lambda r: r[0])[-cap:]
+    if key in WEEKEND_KEYS:
+        # 案1 above resurrects previously published weekend bars; drop them again so the
+        # closure stays bar-free (C-54). Weekly/monthly aggregates span the weekend and
+        # keep their stamps.
+        for tf in ("1m", "5m", "15m", "30m", "1h", "4h", "1d"):
+            candles[tf] = [r for r in candles[tf] if not _in_weekend_closure(r[0])]
     volume = None
     if key == "gold":  # futures volume, for the GOLD page's large-position exit marks
         src = {"5m": "5m", "15m": "15m", "30m": "15m", "1h": "60m", "4h": "60m", "1d": "60m"}
