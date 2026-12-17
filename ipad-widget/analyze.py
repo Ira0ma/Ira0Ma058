@@ -1090,8 +1090,13 @@ def one(key, sym, spot_sym, fixture, prev=None):
                         str((prev or {}).get("updated", "")).replace("Z", "+00:00")).timestamp()
                 except ValueError:
                     prev_at = 0
+                # Daily bars freeze only once their period has ended (C-65/C-70):
+                # a duplicate-stamped daily (08:00/09:00) after the 07:00 bar made
+                # the forming daily look completed, freezing it at a morning
+                # snapshot while the day continued.
                 new_rows = [old_map[r[0]] if r[0] in old_map
-                            and (r[0] < prev_last or r[0] + period + 900 <= prev_at) else r
+                            and ((r[0] < prev_last and tf != "1d")
+                                 or r[0] + period + 900 <= prev_at) else r
                             for r in new_rows]
                 candles[tf] = new_rows
             if not new_rows and old_rows:
