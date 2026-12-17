@@ -1119,6 +1119,21 @@ def one(key, sym, spot_sym, fixture, prev=None):
             if kept:
                 print(key, tf, f"kept {len(kept)} previously published candles the source dropped")
                 candles[tf] = sorted(new_rows + kept, key=lambda r: r[0])[-cap:]
+    if key not in UTC_DAY and candles.get("1d"):
+        # One daily bar per server day (C-65): when the day's first hourly bar is
+        # missing at first publication, ny_daily stamps the daily at the first bar
+        # present (08:00/09:00 JST); once the 07:00 bar appears the stamp moves to
+        # 07:00 and 案1 above keeps the old-stamped daily as a dropped candle,
+        # leaving two dailies for one day. Keep the earliest stamp per server day.
+        seen, deduped = set(), []
+        for r in sorted(candles["1d"], key=lambda r: r[0]):
+            day = ny_day(r[0])
+            if day in seen:
+                continue
+            seen.add(day); deduped.append(r)
+        if len(deduped) != len(candles["1d"]):
+            print(key, f"dropped {len(candles['1d']) - len(deduped)} duplicate-stamped daily candles")
+        candles["1d"] = deduped
     if key in WEEKEND_KEYS:
         # 案1 above resurrects previously published weekend bars; drop them again so the
         # closure stays bar-free (C-54). Weekly/monthly aggregates span the weekend and
