@@ -1118,7 +1118,14 @@ def one(key, sym, spot_sym, fixture, prev=None):
             # prices above 0). The 2026-12-07 ^VIX week carried open/low of 0: the
             # source filter in yahoo() dropped it, and this merge put the corrupt
             # row straight back from the previous publication.
+            # A kept daily must not shadow the fresh daily for the same server
+            # day (C-70): when the fresh series lacks the day's first hourly bar,
+            # ny_daily stamps the fresh daily later (08:00/09:00) and the old
+            # 07:00-stamped snapshot would win the one-per-day dedupe below,
+            # freezing the daily at its morning values.
+            fresh_days = {ny_day(r[0]) for r in new_rows} if tf == "1d" and key not in UTC_DAY else set()
             kept = [r for r in old_rows if r[0] not in have and len(r) >= 5
+                    and ny_day(r[0]) not in fresh_days
                     and all(isinstance(v, (int, float)) and v == v and abs(v) != float("inf") for v in r[:5])
                     and min(r[1:5]) > 0]
             if kept:
