@@ -1142,7 +1142,13 @@ def one(key, sym, spot_sym, fixture, prev=None):
             day = ny_day(r[0])
             if day in seen:
                 continue
-            seen.add(day); deduped.append(r)
+            seen.add(day)
+            # Stamp every daily at its server-day boundary (17:00 NY = 07:00 JST
+            # in winter), not at the first hourly bar the source happened to
+            # return, so the stamp never drifts with source gaps (C-65/C-70).
+            r = [int((datetime(day.year, day.month, day.day, tzinfo=NY)
+                      - timedelta(hours=7)).timestamp())] + list(r[1:])
+            deduped.append(r)
         if len(deduped) != len(candles["1d"]):
             print(key, f"dropped {len(candles['1d']) - len(deduped)} duplicate-stamped daily candles")
         candles["1d"] = deduped
