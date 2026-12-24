@@ -5605,14 +5605,8 @@ window.renderAirHome = renderAirHome;
   /* Daily report (strategy.json): written each weekday morning by the scheduled report task.
      It fills row 3 for its own trading day (Fri's also covers the weekend); otherwise row 3 falls back to the automatic text. */
   var report = null;
-  function ymd(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
-  function reportIsCurrent(now) {
-    if (!report || !report.date || !report.headline) return false;
-    var day = tradingDay(now).start, d = new Date(day);
-    if (report.date === ymd(d)) return true;
-    while (d.getDay() === 0 || d.getDay() === 6) { d.setDate(d.getDate() - 1); if (report.date === ymd(d)) return true; }
-    return false;
-  }
+  function reportStatus(now) { return TDCore.strategyReportStatus(report, +tradingDay(now).start, +now); }
+  function reportIsCurrent(now) { return reportStatus(now).current; }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function fillReport() {
     var body = document.getElementById("rep-body"), u = report.updated ? new Date(report.updated) : null;
@@ -5637,8 +5631,8 @@ window.renderAirHome = renderAirHome;
     if (!window.fetch) return;
     fetch("strategy.json", { cache: "no-cache" })
       .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (d) { if (d && typeof d === "object") { report = d; renderStrategy(); srcMark("report", true); } else srcMark("report", false, "まだ作成されていません"); })
-      .catch(function () { srcMark("report", false); });
+      .then(function (d) { report = d && typeof d === "object" ? d : null; srcMark("report", !!report, "まだ作成されていません"); renderStrategy(); })
+      .catch(function () { srcMark("report", false); renderStrategy(); });
   }
   /* 本日のトレード戦略（3部構成＋昨日の答え合わせ）。新しい判定は作らず、既にある材料だけを束ねる：
      ①今日の型：今日（取引日）に★3の数値発表（予想・前回・結果のどれかがある★3）があれば「指標の日」、なければ「静かな日」。
@@ -5674,11 +5668,14 @@ window.renderAirHome = renderAirHome;
       (ans.length ? '<span class="st-ans">' + esc(aDay) + "の答え合わせ：" + esc(ans.join("／")) + "</span>" : "");
   }
   function renderStrategy() {
-    var li3 = document.getElementById("pt-strat"), useReport = reportIsCurrent(new Date());
-    li3.classList.toggle("has-report", useReport);  // レポートがある日も3部構成の文を出し、レポートは「前日の振り返りと今日の予想」から開く
+    var now = new Date(), state = reportStatus(now), useReport = state.current;
+    var li3 = document.getElementById("pt-strat"), src = SRC.report || (SRC.report = { tries: 0 });
+    src.reportAt = state.at; src.reportStatus = state.label; src.reportCurrent = useReport;
+    li3.classList.toggle("has-report", useReport);  // 旧版の詳細は開かせず、自動分析とはっきり区別する
     if (!useReport) document.getElementById("rep").hidden = true;
-    if (!market) { if (useReport) setPoint(5, "本日のトレード戦略", report.headline); return; }
-    setPoint(5, "本日のトレード戦略", "", stratHtml(new Date()));
+    var fallback = !useReport ? '<span class="st-note">朝刊戦略：' + esc(state.label) + '。' + (market ? '以下は自動分析です。' : '相場データを確認中です。') + '</span>' : '';
+    if (!market) { setPoint(5, "本日のトレード戦略", useReport ? report.headline : "", fallback); return; }
+    setPoint(5, "本日のトレード戦略", "", fallback + stratHtml(now));
   }
   var marketSeq = TDCore.sequencer(), marketCheck = null;
   /* ---------- 相場タイプ判定（テクニカル／ファンダメンタル） ----------
@@ -5826,7 +5823,7 @@ window.renderAirHome = renderAirHome;
         if (!marketSeq.latest(id)) return;
         srcMark("market", false, e && e.message || "取得できませんでした");
         if (market || PREVIEW) return;
-        if (!reportIsCurrent(new Date())) setPoint(5, "", "");
+        renderStrategy();
         document.getElementById("pt-foot").innerHTML = '<button type="button" class="retry" data-retry="market">再読み込み</button>';
         markets.forEach(function (mk) { if (!mk.live) { mk.failed = true; mk.render(); } });
       });

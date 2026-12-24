@@ -2482,6 +2482,11 @@
         var idle = function (id) { return SPARE[id] || (WAIT_CLOSED[id] && C.marketState(WAIT_CLOSED[id], now).state !== "open" ? "待機中（休場中は止めています）" : "読み込み中"); };
         var srcRow = function (id, name, kind, at) {
           var s = src[id] || {}, f = kind ? C.freshness(kind, at || s.ok, now) : null;
+          if (id === "report") {
+            return "<tr><td>" + esc(name) + "</td><td>" + (s.reportAt ? esc(C.jst(s.reportAt)) : "—") + '</td><td><span class="lv ' +
+              (s.reportCurrent ? "lv-fresh" : "lv-stale") + '">' + esc(s.reportStatus || "当日版未取得") + "</span>" +
+              (s.fail && (!s.ok || s.fail > s.ok) ? "（通信失敗・再確認中）" : "") + "</td></tr>";
+          }
           return "<tr><td>" + esc(name) + "</td><td>" + (s.ok ? esc(C.jst(s.ok)) + "（" + esc(C.ago(now - s.ok)) + "）" : "—") + "</td><td>" + (!s.tries ? "" : f ? lv(f) : s.ok ? "成功" : "") +
             (s.fail && (!s.ok || s.fail > s.ok) ? ' <span class="lv lv-stale">取得失敗：' + esc(s.err) + "（" + esc(C.jst(s.fail, false)) + "）</span>" : "") + (!s.tries ? '<span class="lv lv-closed">' + esc(idle(id)) + "</span>" : "") + "</td></tr>";
         };

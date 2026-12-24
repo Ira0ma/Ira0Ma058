@@ -402,6 +402,28 @@
   // the trading day key (Japan date) a time belongs to
   function dayKey(t) { var p = partsIn("Asia/Tokyo", t); return p.y + "-" + String(p.mo).padStart(2, "0") + "-" + String(p.d).padStart(2, "0"); }
 
+  // A morning report is dated by the Japan date of the existing NY-close trading day.
+  // Friday's report covers the weekend only; a fetch timestamp is not the report timestamp.
+  function strategyReportStatus(report, tradingStart, now) {
+    var expected = dayKey(tradingStart);
+    var d = new Date(expected + "T00:00:00Z");
+    var accepted = [expected];
+    while (d.getUTCDay() === 0 || d.getUTCDay() === 6) {
+      d.setUTCDate(d.getUTCDate() - 1);
+      accepted.push(d.toISOString().slice(0, 10));
+    }
+    if (!report) return { current: false, expected: expected, at: null, label: "当日版未取得" };
+    var date = report.date, at = typeof report.updated === "string" ? Date.parse(report.updated) : NaN;
+    var valid = typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+      typeof report.headline === "string" && !!report.headline.trim() &&
+      Array.isArray(report.sections) && report.sections.length > 0 &&
+      report.sections.every(function (s) { return s && typeof s.title === "string" && s.title.trim() && Array.isArray(s.items) && s.items.length > 0 && s.items.every(function (x) { return typeof x === "string" && x.trim(); }); }) &&
+      fin(at) && at <= now + 2 * MIN && dayKey(at) === date;
+    if (!valid) return { current: false, expected: expected, at: null, label: "原稿の形式・更新日時を確認中" };
+    var current = accepted.indexOf(date) !== -1;
+    return { current: current, expected: expected, at: at, label: current ? date + "版" : "未更新（前回 " + date + "版）" };
+  }
+
   /* ---------- signals ----------
      A dashboard reports its call every few seconds. The history records only changes: created, changed
      (conditions differ), renewed (still valid on the next candle), cancelled, expired. Each event keeps the
@@ -851,7 +873,7 @@
     KIND: KIND, marketState: marketState, hoursNote: hoursNote, nextOpen: nextOpen, sessions: sessions, RULES: RULES, freshness: freshness, ago: ago, jst: jst,
     checkMarket: checkMarket, realCandles: realCandles, sequencer: sequencer,
     weeklyHours: weeklyHours, REOPEN_NOTE: REOPEN_NOTE, LEVEL_JA: LEVEL_JA,
-    positionSize: positionSize, riskReward: riskReward, dailyLoss: dailyLoss, dayKey: dayKey, journalDays: journalDays, dailyBook: dailyBook, periodSummary: periodSummary, weekOf: weekOf, gotobi: gotobi, surpriseOf: surpriseOf, indDirection: indDirection, indUnit: indUnit, indAffects: indAffects, rxInsts: rxInsts, RX_JA: RX_JA, reactionStats: reactionStats, moveText: moveText, INST_JA: INST_JA,
+    positionSize: positionSize, riskReward: riskReward, dailyLoss: dailyLoss, dayKey: dayKey, strategyReportStatus: strategyReportStatus, journalDays: journalDays, dailyBook: dailyBook, periodSummary: periodSummary, weekOf: weekOf, gotobi: gotobi, surpriseOf: surpriseOf, indDirection: indDirection, indUnit: indUnit, indAffects: indAffects, rxInsts: rxInsts, RX_JA: RX_JA, reactionStats: reactionStats, moveText: moveText, INST_JA: INST_JA,
     SURGE: SURGE, SURGE_GAP: SURGE_GAP, SURGE_COOL: SURGE_COOL, SURGE_SHOW: SURGE_SHOW, surgeAdd: surgeAdd, surgeCheck: surgeCheck, surgeGate: surgeGate, surgeText: surgeText,
     regimeEventClass: regimeEventClass, regimeJudge: regimeJudge, regimeStage: regimeStage, regimeFxMult: regimeFxMult, regimeNarrow: regimeNarrow, regimeNewsCount: regimeNewsCount, REGIME_STAGES: REGIME_STAGES, REGIME_NEAR: REGIME_NEAR, REGIME_RXREF: REGIME_RXREF, REGIME_FX_BASE: REGIME_FX_BASE,
     newStore: newStore, updateSignal: updateSignal, expireSignals: expireSignals, loadStore: loadStore, COOLDOWN: COOLDOWN,
